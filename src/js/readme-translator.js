@@ -217,6 +217,17 @@
     positionDock();
   }
 
+  let positionFrame = null;
+
+  function schedulePositionDock() {
+    if (positionFrame !== null) return;
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (callback) => setTimeout(callback, 16);
+    positionFrame = raf(() => {
+      positionFrame = null;
+      positionDock();
+    });
+  }
+
   function positionDock() {
     if (!active || !active.dock || !active.dock.isConnected) return;
     if (active.dock.hidden) return;
@@ -228,14 +239,26 @@
     const width = dockRect.width || 140;
     const height = dockRect.height || 36;
     const margin = 12;
+    const minTop = 72;
+
+    // 跟随 README：README 不在视口内时隐藏；滚动阅读时贴在 README 可见范围内，随 README 底部离开
+    if (rect.bottom <= minTop || rect.top >= viewportHeight) {
+      active.dock.style.visibility = "hidden";
+      return;
+    }
+    active.dock.style.visibility = "visible";
 
     // 优先放在 README 正文右侧；屏幕不够宽时贴右边浮层显示，不插入正文 DOM
     let left = rect.right + 16;
     if (left + width + margin > viewportWidth) {
       left = Math.max(margin, viewportWidth - width - margin);
     }
+
     let top = rect.top + 16;
-    top = Math.max(72, Math.min(top, viewportHeight - height - margin));
+    if (top < minTop) top = minTop;
+    const maxTop = rect.bottom - height - 12;
+    if (top > maxTop) top = maxTop;
+    if (top < 8) top = 8;
 
     active.dock.style.left = `${Math.round(left)}px`;
     active.dock.style.top = `${Math.round(top)}px`;
@@ -414,7 +437,9 @@
   function init() {
     loadLlmEnabled();
     scan();
-    window.addEventListener("resize", positionDock);
+    window.addEventListener("resize", schedulePositionDock);
+    window.addEventListener("scroll", schedulePositionDock, { passive: true });
+    document.addEventListener("scroll", schedulePositionDock, { capture: true, passive: true });
     for (const eventName of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
       document.addEventListener(eventName, () => setTimeout(scan, 200));
     }
