@@ -10,6 +10,8 @@
   const CHUNK_MAX_BLOCKS = 6;
   const CHUNK_MAX_CHARS = 2000;
   const TOKEN_PATTERN = /⟦(\/?)(\d+)⟧/g;
+  const EDITABLE_SELECTOR =
+    "textarea, input, [contenteditable], [role='textbox'], .cm-editor, .cm-content, .CodeMirror, .monaco-editor";
   const CAN_HOVER =
     typeof window.matchMedia !== "function" || window.matchMedia("(hover: hover)").matches;
 
@@ -79,6 +81,7 @@
       if (!isVisible(element)) return false;
       if (element.parentElement && element.parentElement.closest(".markdown-body")) return false;
       if (element.closest("pre, code")) return false;
+      if (element.closest(EDITABLE_SELECTOR)) return false;
       if (element.closest("#readme, [data-testid='readme']")) return false;
       return true;
     });
@@ -109,6 +112,7 @@
       if (node.nodeType !== Node.ELEMENT_NODE) return;
 
       if (node.matches && node.matches("a.anchor")) return;
+      if (node.matches && node.matches(EDITABLE_SELECTOR)) return;
       const tag = node.tagName.toLowerCase();
       if (tag === "script" || tag === "style" || tag === "svg" || tag === "template") return;
 
@@ -151,6 +155,7 @@
     const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
     for (const block of blocks) {
       if (block.closest("pre, code, .anchor, svg, [hidden]")) continue;
+      if (block.closest(EDITABLE_SELECTOR)) continue;
       if (block.querySelector(BLOCK_SELECTOR)) continue;
 
       const serialized = serializeBlock(block);
@@ -166,6 +171,7 @@
 
   function collectItemEntries(item) {
     if (!item || !isVisible(item.container)) return [];
+    if (item.container.closest(EDITABLE_SELECTOR)) return [];
     if (item.kind === "title") {
       const serialized = serializeBlock(item.container);
       if (!serialized) return [];

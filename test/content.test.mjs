@@ -220,6 +220,48 @@ test("MutationObserver：增量翻译新增节点、文本变化与属性变化"
   assert.equal(text.nodeValue, "市场");
 });
 
+test("代码编辑器与可编辑区域不被翻译（在线提交代码安全）", () => {
+  const env = createEnvironment();
+  const body = el("body", {}, [
+    el("div", { contenteditable: "plaintext-only" }, ["Issues"]),
+    el("div", { class: "cm-editor" }, [
+      el("div", { class: "cm-content", contenteditable: "true" }, [
+        el("div", { class: "cm-line" }, ["Settings"]),
+      ]),
+    ]),
+    el("div", { class: "monaco-editor" }, [el("div", { class: "view-lines" }, ["Packages"])]),
+    el("textarea", {}, ["Issues"]),
+    el("input", { type: "text", placeholder: "Search or jump to…", value: "Issues" }),
+    el("p", {}, ["Marketplace"]),
+  ]);
+  mount(body, env);
+
+  assert.equal(body.childNodes[0].childNodes[0].nodeValue, "Issues");
+  assert.equal(body.childNodes[1].childNodes[0].childNodes[0].childNodes[0].nodeValue, "Settings");
+  assert.equal(body.childNodes[2].childNodes[0].childNodes[0].nodeValue, "Packages");
+  assert.equal(body.childNodes[3].childNodes[0].nodeValue, "Issues");
+  assert.equal(body.childNodes[4].getAttribute("placeholder"), "搜索并跳转至...");
+  assert.equal(body.childNodes[4].getAttribute("value"), "Issues");
+  assert.equal(body.childNodes[5].childNodes[0].nodeValue, "市场");
+
+  // 动态输入到 textarea / contenteditable 中也不翻译
+  const observer = env.observers[0];
+  const textareaText = body.childNodes[3].childNodes[0];
+  textareaText.nodeValue = "Packages";
+  observer.callback([{ type: "characterData", target: textareaText }]);
+  assert.equal(textareaText.nodeValue, "Packages");
+
+  const addedText = new FakeText("Explore");
+  body.childNodes[3].appendChild(addedText);
+  observer.callback([{ type: "childList", addedNodes: [addedText] }]);
+  assert.equal(addedText.nodeValue, "Explore");
+
+  const editableText = body.childNodes[0].childNodes[0];
+  editableText.nodeValue = "Settings";
+  observer.callback([{ type: "characterData", target: editableText }]);
+  assert.equal(editableText.nodeValue, "Settings");
+});
+
 test("Turbo/pjax 路由事件触发整页重新扫描", () => {
   const env = createEnvironment();
   const span = el("span", {}, ["Repositories"]);

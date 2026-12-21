@@ -12,8 +12,9 @@
     normalizeKey,
   } = globalThis.GithubCN;
 
-  // 不翻译的整棵子树：用户内容（README、评论）、代码、脚本样式、可编辑区等。
+  // 不翻译的整棵子树：用户内容（README、评论）、代码、脚本样式、各种代码编辑器/可编辑区等。
   // 注意：header / nav / dialog / popover 不排除，否则顶栏、仓库 Tab、确认弹窗都无法翻译。
+  // textarea / input 不放进这里，因为它们的 placeholder 仍需要翻译；文本节点通过 isTextExcluded 排除。
   const EXCLUDED_SELECTOR = [
     ".markdown-body",
     ".comment-body",
@@ -23,14 +24,29 @@
     "style",
     "noscript",
     "svg",
-    "[contenteditable='true']",
-    "[contenteditable='']",
+    "[contenteditable]",
+    "[role='textbox']",
+    ".cm-editor",
+    ".cm-content",
+    ".cm-line",
+    ".CodeMirror",
+    ".monaco-editor",
+    ".monaco-editor-background",
+    ".view-lines",
+    ".js-code-editor",
     "#search-suggestions-dialog",
     "[data-target='qbsearch-input']",
     "[data-target='command-palette']",
     ".react-code-text",
+    ".react-code-lines",
+    ".react-code-line",
+    ".react-file-line",
     ".blob-code",
+    ".blob-code-inner",
   ].join(",");
+
+  // 文本节点额外排除输入框 / 文本域（GitHub 在线代码编辑器的输入区域），防止把用户正在写的代码翻译掉。
+  const TEXT_EXCLUDED_SELECTOR = `${EXCLUDED_SELECTOR}, textarea, input`;
 
   const builtinEntries = typeof allData === "undefined" ? [] : allData;
   let userEntries = [];
@@ -42,6 +58,10 @@
 
   function isExcluded(element) {
     return Boolean(element && element.closest && element.closest(EXCLUDED_SELECTOR));
+  }
+
+  function isTextExcluded(element) {
+    return Boolean(element && element.closest && element.closest(TEXT_EXCLUDED_SELECTOR));
   }
 
   function translateTextNode(node) {
@@ -102,7 +122,7 @@
     if (!root) return;
 
     if (root.nodeType === Node.TEXT_NODE) {
-      if (!isExcluded(root.parentElement)) translateTextNode(root);
+      if (!isTextExcluded(root.parentElement)) translateTextNode(root);
       return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE) return;
@@ -114,7 +134,7 @@
       translateAttributes(element);
 
       // textarea 的文本子节点是它的默认值，不能翻译；但它的 placeholder 需要处理。
-      if (element.tagName === "TEXTAREA") continue;
+      if (element.tagName === "TEXTAREA" || element.tagName === "INPUT") continue;
 
       const children = element.childNodes;
       for (let i = children.length - 1; i >= 0; i--) {
@@ -159,7 +179,7 @@
     if (node.nodeType === Node.ELEMENT_NODE) {
       translateTree(node);
     } else if (node.nodeType === Node.TEXT_NODE) {
-      if (!isExcluded(node.parentElement)) translateTextNode(node);
+      if (!isTextExcluded(node.parentElement)) translateTextNode(node);
     }
   }
 
@@ -168,7 +188,7 @@
       if (mutation.type === "childList") {
         for (const node of mutation.addedNodes) translateAddedNode(node);
       } else if (mutation.type === "characterData") {
-        if (!isExcluded(mutation.target.parentElement)) translateTextNode(mutation.target);
+        if (!isTextExcluded(mutation.target.parentElement)) translateTextNode(mutation.target);
       } else if (mutation.type === "attributes") {
         if (!isExcluded(mutation.target)) translateAttributes(mutation.target);
       }
