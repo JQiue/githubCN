@@ -194,14 +194,16 @@
   function setStatus(text, isError) {
     if (!active || !active.statusEl) return;
     active.statusEl.textContent = text || "";
+    active.statusEl.hidden = !text;
     active.statusEl.style.color = isError
       ? "var(--fgColor-danger, #cf222e)"
       : "var(--fgColor-muted, #656d76)";
+    positionDock();
   }
 
   function updateToolbar() {
     if (!active) return;
-    const { state, button, toolbar } = active;
+    const { state, button, dock } = active;
     if (state === "translating") {
       button.textContent = "翻译中…";
       button.disabled = true;
@@ -211,7 +213,32 @@
       else if (state === "original-shown") button.textContent = "显示译文";
       else button.textContent = "翻译 README";
     }
-    toolbar.hidden = !llmEnabled && state === "original";
+    dock.hidden = !llmEnabled && state === "original";
+    positionDock();
+  }
+
+  function positionDock() {
+    if (!active || !active.dock || !active.dock.isConnected) return;
+    if (active.dock.hidden) return;
+
+    const rect = active.container.getBoundingClientRect();
+    const viewportWidth = window.innerWidth || 1024;
+    const viewportHeight = window.innerHeight || 768;
+    const dockRect = active.dock.getBoundingClientRect();
+    const width = dockRect.width || 140;
+    const height = dockRect.height || 36;
+    const margin = 12;
+
+    // 优先放在 README 正文右侧；屏幕不够宽时贴右边浮层显示，不插入正文 DOM
+    let left = rect.right + 16;
+    if (left + width + margin > viewportWidth) {
+      left = Math.max(margin, viewportWidth - width - margin);
+    }
+    let top = rect.top + 16;
+    top = Math.max(72, Math.min(top, viewportHeight - height - margin));
+
+    active.dock.style.left = `${Math.round(left)}px`;
+    active.dock.style.top = `${Math.round(top)}px`;
   }
 
   function chunkEntries(entries) {
@@ -329,28 +356,30 @@
   }
 
   function createToolbar(container) {
-    const toolbar = document.createElement("div");
-    toolbar.className = "githubcn-readme-toolbar";
-    toolbar.style.cssText =
-      "display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',sans-serif;font-size:13px;line-height:1.5;";
+    const dock = document.createElement("div");
+    dock.className = "githubcn-readme-dock";
+    dock.style.cssText =
+      "position:fixed;z-index:2147483646;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',sans-serif;font-size:13px;line-height:1.5;";
 
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = "翻译 README";
     button.style.cssText =
-      "cursor:pointer;padding:5px 12px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:6px;background:var(--button-default-bgColor-rest,#f6f8fa);color:var(--fgColor-default,#1f2328);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;";
+      "pointer-events:auto;cursor:pointer;padding:6px 12px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
     button.addEventListener("click", toggleReadme);
 
     const statusEl = document.createElement("span");
-    statusEl.style.cssText = "color:var(--fgColor-muted,#656d76);font-size:12px;";
+    statusEl.hidden = true;
+    statusEl.style.cssText =
+      "pointer-events:auto;max-width:220px;padding:4px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:6px;background:var(--bgColor-default,#ffffff);color:var(--fgColor-muted,#656d76);box-shadow:0 4px 12px rgba(31,35,40,0.12);font-size:12px;line-height:1.4;text-align:right;";
 
-    toolbar.appendChild(button);
-    toolbar.appendChild(statusEl);
-    container.parentNode.insertBefore(toolbar, container);
+    dock.appendChild(button);
+    dock.appendChild(statusEl);
+    document.body.appendChild(dock);
 
     active = {
       container,
-      toolbar,
+      dock,
       button,
       statusEl,
       state: "original",
@@ -362,17 +391,17 @@
   function scan() {
     const container = findReadmeContainer();
     if (!container) return;
-    if (active && active.container === container && active.toolbar && active.toolbar.isConnected) {
+    if (active && active.container === container && active.dock && active.dock.isConnected) {
       updateToolbar();
       return;
     }
-    if (active && active.toolbar && active.toolbar.isConnected) active.toolbar.remove();
+    if (active && active.dock && active.dock.isConnected) active.dock.remove();
     active = null;
     createToolbar(container);
   }
 
   function scheduleScan() {
-    if (active && active.toolbar && active.toolbar.isConnected && active.container && active.container.isConnected) {
+    if (active && active.dock && active.dock.isConnected && active.container && active.container.isConnected) {
       return;
     }
     if (scanTimer) clearTimeout(scanTimer);
@@ -385,6 +414,7 @@
   function init() {
     loadLlmEnabled();
     scan();
+    window.addEventListener("resize", positionDock);
     for (const eventName of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
       document.addEventListener(eventName, () => setTimeout(scan, 200));
     }
