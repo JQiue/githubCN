@@ -179,6 +179,6 @@ test("formatEntries 与 parseEntriesText 可往返，且能处理反引号、反
 
 test("parseEntriesText 能解析内置词典文件中的全部词条", () => {
   const source = fs.readFileSync(path.join(root, "src/js/translations.js"), "utf8");
-  assert.equal(allData.length, 276);
+  assert.equal(allData.length, 547);
   assert.deepEqual(toPlain(core.parseEntriesText(source)), toPlain(allData));
 });
