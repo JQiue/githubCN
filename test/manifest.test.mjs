@@ -36,6 +36,16 @@ test("manifest 2.0.0：侧边栏、设置页、权限与引用文件完整", () 
     assert.equal(fs.existsSync(path.join(srcDir, file)), true, `missing ${file}`);
   }
 
+  // 选中文本后的悬浮图标使用扩展 icon，需要作为 Web 可访问资源暴露给 GitHub 页面
+  const war = manifest.web_accessible_resources || [];
+  const iconResource = war.flatMap((entry) => entry.resources || []).find((resource) => resource === "img/icon-48.png");
+  assert.equal(iconResource, "img/icon-48.png");
+  for (const entry of war) {
+    for (const resource of entry.resources || []) {
+      assert.equal(fs.existsSync(path.join(srcDir, resource)), true, `missing web accessible resource ${resource}`);
+    }
+  }
+
   for (const page of ["options.html", "sidepanel.html"]) {
     const html = fs.readFileSync(path.join(srcDir, page), "utf8");
     for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {

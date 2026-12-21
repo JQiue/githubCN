@@ -10,17 +10,26 @@
       position: fixed;
       transform: translateX(-50%);
       pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
       margin: 0;
-      padding: 4px 10px;
-      border: 1px solid #1f883d;
-      border-radius: 999px;
-      background: #1f883d;
-      color: #ffffff;
-      font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", sans-serif;
+      padding: 0;
+      border: 1px solid #d0d7de;
+      border-radius: 50%;
+      background: #ffffff;
       cursor: pointer;
       box-shadow: 0 4px 12px rgba(31, 35, 40, 0.25);
     }
-    .gcn-chip:hover { background: #1a7f37; }
+    .gcn-chip:hover { background: #f6f8fa; }
+    .gcn-chip-icon {
+      display: block;
+      width: 18px;
+      height: 18px;
+      pointer-events: none;
+    }
     .gcn-panel {
       position: fixed;
       pointer-events: auto;
@@ -75,6 +84,8 @@
     .gcn-link:hover { text-decoration: underline; }
     [hidden] { display: none !important; }
     @media (prefers-color-scheme: dark) {
+      .gcn-chip { background: #21262d; border-color: #30363d; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
+      .gcn-chip:hover { background: #30363d; }
       .gcn-panel { background: #161b22; color: #e6edf3; border-color: #30363d; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
       .gcn-close { color: #8b949e; }
       .gcn-close:hover { background: rgba(110, 118, 129, 0.3); color: #e6edf3; }
@@ -145,6 +156,10 @@
     let requestingLlm = false;
     let llmRequestId = 0;
 
+    const iconUrl =
+      root.chrome && root.chrome.runtime && typeof root.chrome.runtime.getURL === "function"
+        ? root.chrome.runtime.getURL("img/icon-48.png")
+        : "";
     const chip = make(
       "button",
       {
@@ -152,10 +167,11 @@
         type: "button",
         hidden: true,
         "aria-label": "翻译选中文本为中文",
-        title: "添加 / 修改 GithubCN 个人译文",
-        text: "译",
+        title: "GithubCN：添加 / 修改个人译文",
       },
-      []
+      iconUrl
+        ? [make("img", { className: "gcn-chip-icon", src: iconUrl, alt: "", "aria-hidden": "true", draggable: "false" })]
+        : ["译"]
     );
 
     const originalEl = make("div", { className: "gcn-original" });

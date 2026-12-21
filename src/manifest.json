@@ -30,6 +30,12 @@
   "background": {
     "service_worker": "js/background.js"
   },
+  "web_accessible_resources": [
+    {
+      "resources": ["img/icon-48.png"],
+      "matches": ["https://github.com/*"]
+    }
+  ],
   "content_scripts": [
     {
       "matches": ["https://github.com/*"],
