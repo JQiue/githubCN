@@ -1,16 +1,15 @@
 {
   "name": "github_cn",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "Github 浏览器汉化扩展",
   "scripts": {
+    "check": "node scripts/check-translations.mjs",
+    "test": "node --test",
     "publish": "node app.js"
   },
   "keywords": [],
   "author": "JQiue",
   "license": "ISC",
-  "devDependencies": {
-    "@plasmo-corp/ewu": "^0.6.0"
-  },
   "type": "module",
   "dependencies": {
     "compressing": "^1.6.2",

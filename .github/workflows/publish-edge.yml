@@ -1,0 +1,81 @@
+name: Publish to Edge Add-ons
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "提交给 Edge 商店的更新说明（留空则使用 GithubCN <版本号>）"
+        required: false
+        default: ""
+      dry_run:
+        description: "只打包并上传构建产物，不提交到 Edge 商店"
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check translations
+        run: pnpm check
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Verify tag matches manifest version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          manifest_version="$(node -p "JSON.parse(require('fs').readFileSync('src/manifest.json', 'utf8')).version")"
+          if [ "$tag" != "$manifest_version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} 与 src/manifest.json 中的版本号 ${manifest_version} 不一致"
+            exit 1
+          fi
+
+      - name: Package and publish to Edge Add-ons
+        env:
+          PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          API_KEY: ${{ secrets.EDGE_API_KEY }}
+          CLIENT_SECRET: ${{ secrets.EDGE_CLIENT_SECRET }}
+          ACCESS_TOKEN_URL: ${{ secrets.EDGE_ACCESS_TOKEN_URL }}
+          PUBLISH_NOTES: ${{ inputs.notes }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: pnpm run publish
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: githubcn-edge-package
+          path: dist.zip
+          if-no-files-found: error
+          retention-days: 7

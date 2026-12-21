@@ -1,0 +1,246 @@
+// GitHubCN LLM 辅助翻译的纯逻辑：配置规范化、提示词、请求构造、响应解析与校验、缓存。
+(function (root) {
+  const core = root.GithubCN;
+  if (!core) throw new Error("GithubCN core.js must be loaded before llm.js");
+
+  const DEFAULT_SETTINGS = {
+    enabled: false,
+    endpoint: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    apiKey: "",
+  };
+
+  const DEFAULT_GLOSSARY = [
+    ["Issues", "问题"],
+    ["Issue", "问题"],
+    ["Pull requests", "拉取请求"],
+    ["Pull request", "拉取请求"],
+    ["Repository", "仓库"],
+    ["Repositories", "仓库"],
+    ["Branch", "分支"],
+    ["Branches", "分支"],
+    ["Commit", "提交"],
+    ["Commits", "提交"],
+    ["Releases", "发布"],
+    ["Fork", "复刻"],
+    ["Star", "标星"],
+    ["Watch", "关注"],
+    ["Merge", "合并"],
+    ["Rebase", "变基"],
+    ["Labels", "标签"],
+    ["Milestones", "里程碑"],
+    ["Organization", "组织"],
+    ["Code review", "代码评审"],
+    ["Workflow", "工作流"],
+    ["Settings", "设置"],
+    ["Notifications", "通知"],
+    ["Discussions", "讨论"],
+  ];
+
+  function normalizeSettings(input) {
+    const source = input && typeof input === "object" ? input : {};
+    return {
+      enabled: Boolean(source.enabled),
+      endpoint: String(source.endpoint ?? DEFAULT_SETTINGS.endpoint).trim(),
+      model: String(source.model ?? DEFAULT_SETTINGS.model).trim(),
+      apiKey: String(source.apiKey ?? "").trim(),
+    };
+  }
+
+  function isLlmConfigured(settings) {
+    const s = normalizeSettings(settings);
+    return Boolean(s.enabled && s.endpoint && s.model);
+  }
+
+  function parseEndpoint(endpoint) {
+    let url;
+    try {
+      url = new URL(String(endpoint ?? "").trim());
+    } catch {
+      throw new Error("接口地址格式不正确，请填写完整的 http(s) 地址");
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error("接口地址必须以 http:// 或 https:// 开头");
+    }
+    if (!url.hostname) {
+      throw new Error("接口地址缺少域名或主机名");
+    }
+    return url;
+  }
+
+  /** 拼接 OpenAI 兼容的 chat/completions 地址；已填写完整地址时原样使用。 */
+  function resolveChatCompletionsUrl(endpoint) {
+    const url = parseEndpoint(endpoint);
+    const path = url.pathname.replace(/\/+$/, "");
+    if (/\/chat\/completions$/i.test(path)) {
+      url.pathname = path;
+    } else {
+      url.pathname = `${path}/chat/completions`;
+    }
+    url.hash = "";
+    return url.toString();
+  }
+
+  /** 生成用于 chrome.permissions.request 的 origin 匹配模式（不含端口，匹配该主机所有端口）。 */
+  function getOriginPattern(endpoint) {
+    const url = parseEndpoint(endpoint);
+    return `${url.protocol}//${url.hostname}/*`;
+  }
+
+  function buildPromptMessages(text, glossary = DEFAULT_GLOSSARY) {
+    const glossaryText = (glossary || [])
+      .map(([source, target]) => `${source}=${target}`)
+      .join("；");
+
+    const system = [
+      "你是 GitHub 网页界面的中文本地化助手。用户会给出 GitHub 页面上的一段英文界面文案，请翻译为简体中文。",
+      "规则：",
+      '1. 只翻译界面文案；如果文本是用户名、仓库名、组织名、分支名等专有名词，或本身不需要翻译，返回 {"translated": null}。',
+      "2. 译文简洁自然，使用简体中文；术语优先遵循下方术语表。",
+      "3. 不要解释、不要输出 Markdown、不要添加原文没有的信息。",
+      '4. 只输出一个 JSON 对象：{"translated": "中文译文"} 或 {"translated": null}。',
+      glossaryText ? `术语表：${glossaryText}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return [
+      { role: "system", content: system },
+      { role: "user", content: String(text) },
+    ];
+  }
+
+  /** 构造 OpenAI 兼容 /chat/completions 请求；API Key 留空时（如本地 Ollama）不发送 Authorization。 */
+  function buildChatRequest(settings, text) {
+    const s = normalizeSettings(settings);
+    if (!s.endpoint) throw new Error("请先填写 LLM 接口地址");
+    if (!s.model) throw new Error("请先填写模型名称");
+
+    const headers = { "Content-Type": "application/json" };
+    if (s.apiKey) headers.Authorization = `Bearer ${s.apiKey}`;
+
+    return {
+      url: resolveChatCompletionsUrl(s.endpoint),
+      headers,
+      body: {
+        model: s.model,
+        messages: buildPromptMessages(text),
+        stream: false,
+      },
+    };
+  }
+
+  /**
+   * 解析模型返回的 choices[0].message.content。
+   * 期望是 {"translated": "..."} 或 {"translated": null}，容忍 ```json 代码块包裹。
+   */
+  function parseSuggestionContent(content) {
+    if (typeof content !== "string" || !content.trim()) {
+      return { ok: false, error: "LLM 返回了空内容" };
+    }
+
+    let raw = content.trim();
+    const fenced = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+    if (fenced) raw = fenced[1].trim();
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: "LLM 返回的不是有效 JSON，请重试或更换模型" };
+    }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !("translated" in parsed)) {
+      return { ok: false, error: "LLM 返回格式缺少 translated 字段" };
+    }
+    if (parsed.translated === null) {
+      return { ok: true, translation: null };
+    }
+    if (typeof parsed.translated !== "string") {
+      return { ok: false, error: "LLM 返回的 translated 字段不是字符串" };
+    }
+    const translation = core.normalizeKey(parsed.translated);
+    if (!translation) {
+      return { ok: false, error: "LLM 返回了空译文" };
+    }
+    return { ok: true, translation };
+  }
+
+  /** 对建议译文做最终校验，避免把原文、英文解释或超长内容填进输入框。 */
+  function validateSuggestion(original, translation) {
+    const key = core.normalizeKey(original);
+    const value = core.normalizeKey(translation);
+    if (!value) return { ok: false, error: "LLM 返回了空译文" };
+    if (value === key) return { ok: false, error: "LLM 返回的译文与原文相同" };
+    if (!/[\u3400-\u9fff]/.test(value)) {
+      return { ok: false, error: "LLM 返回的内容不是中文译文" };
+    }
+    const maxLength = Math.max(60, key.length * 4);
+    if (value.length > maxLength) {
+      return { ok: false, error: "LLM 返回的译文过长，已忽略" };
+    }
+    return { ok: true, translation: value };
+  }
+
+  function makeCacheKey(settings, text) {
+    const s = normalizeSettings(settings);
+    return `${s.endpoint}::${s.model}::${core.normalizeKey(text)}`;
+  }
+
+  /** 写入缓存并淘汰最旧条目，最多保留 maxEntries 条。 */
+  function mergeCacheEntry(cache, key, translation, now, maxEntries = 500) {
+    const next =
+      cache && typeof cache === "object" && !Array.isArray(cache) ? { ...cache } : {};
+    next[key] = { value: translation, at: now };
+
+    const entries = Object.entries(next);
+    if (entries.length > maxEntries) {
+      entries.sort((a, b) => (a[1] && a[1].at ? a[1].at : 0) - (b[1] && b[1].at ? b[1].at : 0));
+      for (const [oldKey] of entries.slice(0, entries.length - maxEntries)) {
+        delete next[oldKey];
+      }
+    }
+    return next;
+  }
+
+  function extractProviderError(status, bodyText) {
+    let detail = "";
+    try {
+      const data = JSON.parse(bodyText);
+      if (data && data.error) {
+        detail = typeof data.error === "string" ? data.error : data.error.message || data.error.code || "";
+      } else if (data && typeof data.message === "string") {
+        detail = data.message;
+      }
+    } catch {
+      // 非 JSON 错误体，忽略细节
+    }
+    detail = typeof detail === "string" ? core.normalizeKey(detail).slice(0, 160) : "";
+
+    let base;
+    if (status === 401 || status === 403) base = `API Key 无效或没有权限（${status}）`;
+    else if (status === 404) base = "接口地址或模型不存在（404）";
+    else if (status === 429) base = "请求过于频繁或额度不足（429）";
+    else if (status === 400) base = "LLM 接口拒绝了请求（400）";
+    else if (status >= 500) base = `LLM 服务暂时不可用（${status}）`;
+    else base = `LLM 请求失败（${status}）`;
+
+    return detail ? `${base}：${detail}` : base;
+  }
+
+  root.GithubCNLLM = {
+    DEFAULT_SETTINGS,
+    DEFAULT_GLOSSARY,
+    normalizeSettings,
+    isLlmConfigured,
+    resolveChatCompletionsUrl,
+    getOriginPattern,
+    buildPromptMessages,
+    buildChatRequest,
+    parseSuggestionContent,
+    validateSuggestion,
+    makeCacheKey,
+    mergeCacheEntry,
+    extractProviderError,
+  };
+})(globalThis);

@@ -3,12 +3,18 @@
   "name": "GithubCN",
   "short_name": "GithubCN",
   "description": "Github 汉化插件",
-  "version": "1.4",
+  "version": "2.0.0",
   "homepage_url": "https://github.com/JQiue/githubCN",
   "icons": {
     "16": "img/icon-16.png",
     "48": "img/icon-48.png",
     "128": "img/icon-128.png"
+  },
+  "permissions": ["storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   },
   "background": {
     "service_worker": "js/background.js"
@@ -16,7 +22,7 @@
   "content_scripts": [
     {
       "matches": ["https://github.com/*"],
-      "js": ["js/content.js"],
+      "js": ["js/translations.js", "js/core.js", "js/translator-ui.js", "js/content.js"],
       "run_at": "document_end",
       "all_frames": true
     }
