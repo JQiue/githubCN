@@ -10,6 +10,8 @@
   const CHUNK_MAX_BLOCKS = 6;
   const CHUNK_MAX_CHARS = 2000;
   const TOKEN_PATTERN = /⟦(\/?)(\d+)⟧/g;
+  const CAN_HOVER =
+    typeof window.matchMedia !== "function" || window.matchMedia("(hover: hover)").matches;
 
   let llmEnabled = false;
   let mode = null; // "readme" | "issue" | "pull" | null
@@ -286,6 +288,13 @@
     }
   }
 
+  function shouldShowDock(item) {
+    if (item.state === "original" && !llmEnabled) return false;
+    if (!CAN_HOVER) return true;
+    if (item.state === "translating") return true;
+    return Boolean(item.hoverContent || item.hoverDock);
+  }
+
   function updateItemToolbar(item) {
     if (!item || !item.dock) return;
     const { state, button, labelEl, dock, baseLabel } = item;
@@ -311,8 +320,56 @@
         applyButtonVariant(button, "neutral");
       }
     }
-    dock.hidden = !llmEnabled && state === "original";
+    dock.hidden = !shouldShowDock(item);
     positionDock(item);
+  }
+
+  function clearHideTimer(item) {
+    if (item.hideTimer) {
+      clearTimeout(item.hideTimer);
+      item.hideTimer = null;
+    }
+  }
+
+  function scheduleHideDock(item) {
+    clearHideTimer(item);
+    item.hideTimer = setTimeout(() => {
+      item.hideTimer = null;
+      updateItemToolbar(item);
+    }, 160);
+  }
+
+  function attachHover(item) {
+    const onContentEnter = () => {
+      item.hoverContent = true;
+      clearHideTimer(item);
+      updateItemToolbar(item);
+    };
+    const onContentLeave = () => {
+      item.hoverContent = false;
+      scheduleHideDock(item);
+    };
+    const onDockEnter = () => {
+      item.hoverDock = true;
+      clearHideTimer(item);
+      updateItemToolbar(item);
+    };
+    const onDockLeave = () => {
+      item.hoverDock = false;
+      scheduleHideDock(item);
+    };
+
+    item.container.addEventListener("mouseenter", onContentEnter);
+    item.container.addEventListener("mouseleave", onContentLeave);
+    item.dock.addEventListener("mouseenter", onDockEnter);
+    item.dock.addEventListener("mouseleave", onDockLeave);
+    item.dispose = () => {
+      clearHideTimer(item);
+      item.container.removeEventListener("mouseenter", onContentEnter);
+      item.container.removeEventListener("mouseleave", onContentLeave);
+      item.dock.removeEventListener("mouseenter", onDockEnter);
+      item.dock.removeEventListener("mouseleave", onDockLeave);
+    };
   }
 
   function positionDock(item) {
@@ -536,6 +593,10 @@
       currentRequestId: null,
       errorMessage: "",
       progressText: "",
+      hoverContent: false,
+      hoverDock: false,
+      hideTimer: null,
+      dispose: null,
     };
 
     const dock = document.createElement("div");
@@ -572,6 +633,7 @@
     item.dock = dock;
     item.button = button;
     item.labelEl = labelEl;
+    attachHover(item);
     updateItemToolbar(item);
     return item;
   }
@@ -582,6 +644,7 @@
         item.cancelRequested = true;
         sendCancel(item.currentRequestId);
       }
+      if (item.dispose) item.dispose();
       if (item.dock) item.dock.remove();
     }
     items = [];
@@ -633,7 +696,10 @@
         item.container &&
         item.container.isConnected &&
         (item.kind === "title" ? item.container === title : containers.includes(item.container));
-      if (!stillValid) item.dock.remove();
+      if (!stillValid) {
+        if (item.dispose) item.dispose();
+        item.dock.remove();
+      }
       return stillValid;
     });
 
