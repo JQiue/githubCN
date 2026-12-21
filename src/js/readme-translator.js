@@ -269,14 +269,21 @@
     if (item.currentRequestId) sendCancel(item.currentRequestId);
   }
 
-  function setItemStatus(item, text, isError) {
-    if (!item || !item.statusEl) return;
-    item.statusEl.textContent = text || "";
-    item.statusEl.hidden = !text;
-    item.statusEl.style.color = isError
-      ? "var(--fgColor-danger, #cf222e)"
-      : "var(--fgColor-muted, #656d76)";
-    positionDock(item);
+  const BUTTON_STYLE_BASE =
+    "pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
+
+  function applyButtonVariant(button, variant) {
+    if (variant === "success") {
+      button.style.cssText =
+        BUTTON_STYLE_BASE +
+        "border-color:var(--borderColor-success-emphasis,#1f883d);color:var(--fgColor-success,#1a7f37);";
+    } else if (variant === "error") {
+      button.style.cssText =
+        BUTTON_STYLE_BASE +
+        "border-color:var(--borderColor-danger-emphasis,#cf222e);color:var(--fgColor-danger,#cf222e);";
+    } else {
+      button.style.cssText = BUTTON_STYLE_BASE;
+    }
   }
 
   function updateItemToolbar(item) {
@@ -285,13 +292,24 @@
     if (state === "translating") {
       labelEl.textContent = "取消";
       button.disabled = false;
-      button.title = "取消翻译";
+      button.title = item.progressText || "取消翻译";
+      applyButtonVariant(button, "neutral");
     } else {
       button.disabled = false;
-      button.title = "GithubCN 内容翻译";
       if (state === "translated") labelEl.textContent = "显示原文";
       else if (state === "original-shown") labelEl.textContent = "显示译文";
       else labelEl.textContent = baseLabel;
+
+      if (item.errorMessage) {
+        button.title = item.errorMessage;
+        applyButtonVariant(button, "error");
+      } else if (state === "translated" || state === "original-shown") {
+        button.title = "GithubCN 内容翻译";
+        applyButtonVariant(button, "success");
+      } else {
+        button.title = "GithubCN 内容翻译";
+        applyButtonVariant(button, "neutral");
+      }
     }
     dock.hidden = !llmEnabled && state === "original";
     positionDock(item);
@@ -364,12 +382,15 @@
     if (!item || item.state === "translating" || !items.includes(item)) return;
     const entries = collectItemEntries(item);
     if (entries.length === 0) {
-      setItemStatus(item, "没有需要翻译的段落");
+      item.errorMessage = "没有需要翻译的段落";
+      updateItemToolbar(item);
       return;
     }
 
     item.cancelRequested = false;
     item.currentRequestId = null;
+    item.errorMessage = "";
+    item.progressText = "";
     item.entries.clear();
     item.state = "translating";
     updateItemToolbar(item);
@@ -386,7 +407,8 @@
         break;
       }
       const chunk = chunks[index];
-      setItemStatus(item, `正在翻译 ${doneBlocks}/${entries.length}…`);
+      item.progressText = `正在翻译 ${doneBlocks}/${entries.length}…`;
+      item.button.title = item.progressText;
 
       const requestId = `content-${Date.now()}-${++requestSeq}`;
       item.currentRequestId = requestId;
@@ -446,24 +468,24 @@
       item.entries.clear();
       item.cancelRequested = false;
       item.currentRequestId = null;
+      item.errorMessage = "";
+      item.progressText = "";
       item.state = "original";
-      setItemStatus(item, "已取消", false);
       updateItemToolbar(item);
       return;
     }
 
     if (doneBlocks > 0) {
       item.state = "translated";
-      setItemStatus(
-        item,
+      item.errorMessage =
         failedBlocks > 0
           ? `已翻译 ${doneBlocks} 段，${failedBlocks} 段失败${lastError ? `：${lastError}` : ""}`
-          : `已翻译 ${doneBlocks} 段`,
-        failedBlocks > 0
-      );
+          : "";
+      item.progressText = "";
     } else {
       item.state = "original";
-      setItemStatus(item, lastError || "翻译失败", true);
+      item.errorMessage = `翻译失败${failedBlocks > 0 ? `（${failedBlocks} 段）` : ""}${lastError ? `：${lastError}` : ""}`;
+      item.progressText = "";
     }
     updateItemToolbar(item);
   }
@@ -510,9 +532,10 @@
       dock: null,
       button: null,
       labelEl: null,
-      statusEl: null,
       cancelRequested: false,
       currentRequestId: null,
+      errorMessage: "",
+      progressText: "",
     };
 
     const dock = document.createElement("div");
@@ -528,8 +551,7 @@
     const button = document.createElement("button");
     button.type = "button";
     button.title = "GithubCN 内容翻译";
-    button.style.cssText =
-      "pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
+    button.style.cssText = BUTTON_STYLE_BASE;
     button.addEventListener("click", () => toggleItem(item));
 
     const labelEl = document.createElement("span");
@@ -544,19 +566,12 @@
     }
     button.appendChild(labelEl);
 
-    const statusEl = document.createElement("span");
-    statusEl.hidden = true;
-    statusEl.style.cssText =
-      "pointer-events:auto;max-width:220px;padding:4px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:6px;background:var(--bgColor-default,#ffffff);color:var(--fgColor-muted,#656d76);box-shadow:0 4px 12px rgba(31,35,40,0.12);font-size:12px;line-height:1.4;text-align:right;";
-
     dock.appendChild(button);
-    dock.appendChild(statusEl);
     document.body.appendChild(dock);
 
     item.dock = dock;
     item.button = button;
     item.labelEl = labelEl;
-    item.statusEl = statusEl;
     updateItemToolbar(item);
     return item;
   }
