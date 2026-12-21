@@ -1,6 +1,7 @@
-// GitHubCN 内容按需翻译：在 README / Issue / Pull Request 页面添加跟随内容的悬浮按钮，
-// 点击后通过 LLM 翻译正文（含评论、标题），保留行内代码/链接/强调等结构，
-// 支持一键切换原文/译文，并按段落缓存。
+// GitHubCN 内容按需翻译：
+// - README 页面：一个悬浮按钮翻译整个 README；
+// - Issue / Pull Request 页面：标题和每个正文/评论卡片各自拥有独立的翻译按钮；
+// 翻译通过 LLM 完成，保留行内代码/链接/强调等结构，支持原文/译文切换，并按段落缓存。
 (function () {
   const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, td, th, summary, figcaption";
   const ATOMIC_TAGS = new Set(["code", "kbd", "img", "br", "svg", "input", "button", "hr"]);
@@ -11,9 +12,12 @@
   const TOKEN_PATTERN = /⟦(\/?)(\d+)⟧/g;
 
   let llmEnabled = false;
-  let active = null;
+  let mode = null; // "readme" | "issue" | "pull" | null
+  let pathKey = location.pathname;
+  let items = [];
   let scanTimer = null;
   let positionFrame = null;
+  let requestSeq = 0;
 
   function loadLlmEnabled() {
     const storage = globalThis.chrome && globalThis.chrome.storage ? globalThis.chrome.storage : null;
@@ -26,7 +30,7 @@
           String(settings.endpoint || "").trim() &&
           String(settings.model || "").trim()
       );
-      updateToolbar();
+      for (const item of items) updateItemToolbar(item);
     };
 
     try {
@@ -42,6 +46,12 @@
     }
   }
 
+  function isVisible(element) {
+    if (!element || !element.isConnected) return false;
+    if (typeof element.getClientRects === "function" && element.getClientRects().length === 0) return false;
+    return true;
+  }
+
   function findReadmeContainer() {
     const direct = document.querySelector(
       "#readme .markdown-body, [data-testid='readme'] .markdown-body, .readme .markdown-body"
@@ -54,23 +64,12 @@
     return null;
   }
 
-  function detectContext() {
+  function detectMode() {
     const path = location.pathname;
-    if (/^\/[^/]+\/[^/]+\/issues\/\d+(\/|$)/.test(path)) {
-      return { mode: "issue", baseLabel: "翻译 Issue" };
-    }
-    if (/^\/[^/]+\/[^/]+\/pull\/\d+(\/|$)/.test(path)) {
-      return { mode: "pull", baseLabel: "翻译 Pull Request" };
-    }
-    const readme = findReadmeContainer();
-    if (readme) return { mode: "readme", baseLabel: "翻译 README", container: readme };
+    if (/^\/[^/]+\/[^/]+\/issues\/\d+(\/|$)/.test(path)) return "issue";
+    if (/^\/[^/]+\/[^/]+\/pull\/\d+(\/|$)/.test(path)) return "pull";
+    if (findReadmeContainer()) return "readme";
     return null;
-  }
-
-  function isVisible(element) {
-    if (!element || !element.isConnected) return false;
-    if (typeof element.getClientRects === "function" && element.getClientRects().length === 0) return false;
-    return true;
   }
 
   function getMarkdownContainers() {
@@ -78,6 +77,7 @@
       if (!isVisible(element)) return false;
       if (element.parentElement && element.parentElement.closest(".markdown-body")) return false;
       if (element.closest("pre, code")) return false;
+      if (element.closest("#readme, [data-testid='readme']")) return false;
       return true;
     });
   }
@@ -137,48 +137,41 @@
     return { text: normalized, tokens };
   }
 
-  function collectEntries(containers, startId = 0) {
+  function isTranslatableText(text) {
+    return /[A-Za-z]/.test(text.replace(/⟦\/?\d+⟧/g, ""));
+  }
+
+  function collectEntries(container, startId = 0) {
     let nextId = startId;
     const entries = [];
+    if (!isVisible(container)) return entries;
 
-    for (const container of containers) {
-      if (!isVisible(container)) continue;
-      const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
-      for (const block of blocks) {
-        if (block.closest("pre, code, .anchor, svg, [hidden]")) continue;
-        if (block.querySelector(BLOCK_SELECTOR)) continue;
+    const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
+    for (const block of blocks) {
+      if (block.closest("pre, code, .anchor, svg, [hidden]")) continue;
+      if (block.querySelector(BLOCK_SELECTOR)) continue;
 
-        const serialized = serializeBlock(block);
-        if (!serialized) continue;
-        const { text, tokens } = serialized;
-        if (text.length > MAX_BLOCK_CHARS) continue;
-        if (!/[A-Za-z]/.test(text.replace(/⟦\/?\d+⟧/g, ""))) continue;
+      const serialized = serializeBlock(block);
+      if (!serialized) continue;
+      const { text, tokens } = serialized;
+      if (text.length > MAX_BLOCK_CHARS) continue;
+      if (!isTranslatableText(text)) continue;
 
-        entries.push({ id: String(nextId++), block, text, tokens });
-      }
+      entries.push({ id: String(nextId++), block, text, tokens });
     }
     return entries;
   }
 
-  function collectActiveEntries() {
-    if (!active) return [];
-    if (active.mode === "readme") {
-      return collectEntries([active.container], 0);
+  function collectItemEntries(item) {
+    if (!item || !isVisible(item.container)) return [];
+    if (item.kind === "title") {
+      const serialized = serializeBlock(item.container);
+      if (!serialized) return [];
+      if (serialized.text.length > MAX_BLOCK_CHARS) return [];
+      if (!isTranslatableText(serialized.text)) return [];
+      return [{ id: "0", block: item.container, text: serialized.text, tokens: serialized.tokens }];
     }
-
-    const entries = [];
-    const title = findIssueTitle();
-    if (title) {
-      const serialized = serializeBlock(title);
-      if (
-        serialized &&
-        serialized.text.length <= MAX_BLOCK_CHARS &&
-        /[A-Za-z]/.test(serialized.text.replace(/⟦\/?\d+⟧/g, ""))
-      ) {
-        entries.push({ id: "0", block: title, text: serialized.text, tokens: serialized.tokens });
-      }
-    }
-    return entries.concat(collectEntries(getMarkdownContainers(), entries.length));
+    return collectEntries(item.container, 0);
   }
 
   function rebuildBlock(translatedText, tokens) {
@@ -228,7 +221,7 @@
     return fragment;
   }
 
-  function requestChunk(blocks) {
+  function requestChunk(blocks, requestId) {
     return new Promise((resolve, reject) => {
       const runtime = globalThis.chrome && globalThis.chrome.runtime;
       if (!runtime || typeof runtime.sendMessage !== "function") {
@@ -236,7 +229,7 @@
         return;
       }
       try {
-        runtime.sendMessage({ type: "githubcn:readme-translate", blocks }, (response) => {
+        runtime.sendMessage({ type: "githubcn:readme-translate", blocks, requestId }, (response) => {
           const lastError = runtime.lastError;
           if (lastError) {
             reject(new Error(`无法连接扩展后台：${lastError.message || "未知错误"}`));
@@ -246,8 +239,13 @@
             reject(new Error("扩展后台没有响应，请刷新页面后重试"));
             return;
           }
-          if (response.ok) resolve(response.translations || {});
-          else reject(new Error(response.error || "内容翻译失败"));
+          if (response.ok) {
+            resolve(response.translations || {});
+          } else {
+            const error = new Error(response.error || "内容翻译失败");
+            error.canceled = Boolean(response.canceled);
+            reject(error);
+          }
         });
       } catch (error) {
         reject(new Error(`内容翻译失败：${error && error.message ? error.message : "未知错误"}`));
@@ -255,96 +253,90 @@
     });
   }
 
-  function setStatus(text, isError) {
-    if (!active || !active.statusEl) return;
-    active.statusEl.textContent = text || "";
-    active.statusEl.hidden = !text;
-    active.statusEl.style.color = isError
+  function sendCancel(requestId) {
+    const runtime = globalThis.chrome && globalThis.chrome.runtime;
+    if (!requestId || !runtime || typeof runtime.sendMessage !== "function") return;
+    try {
+      runtime.sendMessage({ type: "githubcn:cancel", requestId });
+    } catch {
+      // 忽略取消失败
+    }
+  }
+
+  function cancelItem(item) {
+    if (!item || item.state !== "translating") return;
+    item.cancelRequested = true;
+    if (item.currentRequestId) sendCancel(item.currentRequestId);
+  }
+
+  function setItemStatus(item, text, isError) {
+    if (!item || !item.statusEl) return;
+    item.statusEl.textContent = text || "";
+    item.statusEl.hidden = !text;
+    item.statusEl.style.color = isError
       ? "var(--fgColor-danger, #cf222e)"
       : "var(--fgColor-muted, #656d76)";
-    positionDock();
+    positionDock(item);
   }
 
-  function updateToolbar() {
-    if (!active) return;
-    const { state, button, label, dock, baseLabel } = active;
+  function updateItemToolbar(item) {
+    if (!item || !item.dock) return;
+    const { state, button, labelEl, dock, baseLabel } = item;
     if (state === "translating") {
-      label.textContent = "翻译中…";
-      button.disabled = true;
+      labelEl.textContent = "取消";
+      button.disabled = false;
+      button.title = "取消翻译";
     } else {
       button.disabled = false;
-      if (state === "translated") label.textContent = "显示原文";
-      else if (state === "original-shown") label.textContent = "显示译文";
-      else label.textContent = baseLabel;
+      button.title = "GithubCN 内容翻译";
+      if (state === "translated") labelEl.textContent = "显示原文";
+      else if (state === "original-shown") labelEl.textContent = "显示译文";
+      else labelEl.textContent = baseLabel;
     }
     dock.hidden = !llmEnabled && state === "original";
-    positionDock();
+    positionDock(item);
   }
 
-  function getActiveRect() {
-    if (!active) return null;
-    if (active.mode === "readme") {
-      if (!isVisible(active.container)) return null;
-      return active.container.getBoundingClientRect();
-    }
+  function positionDock(item) {
+    if (!item || !item.dock || !item.dock.isConnected) return;
+    if (item.dock.hidden) return;
 
-    const rects = [];
-    const title = findIssueTitle();
-    if (title) rects.push(title.getBoundingClientRect());
-    for (const container of getMarkdownContainers()) {
-      rects.push(container.getBoundingClientRect());
-    }
-    if (rects.length === 0) return null;
-
-    const top = Math.min(...rects.map((rect) => rect.top));
-    const bottom = Math.max(...rects.map((rect) => rect.bottom));
-    const right = Math.max(...rects.map((rect) => rect.right));
-    const left = Math.min(...rects.map((rect) => rect.left));
-    return { top, bottom, right, left };
-  }
-
-  function positionDock() {
-    if (!active || !active.dock || !active.dock.isConnected) return;
-    if (active.dock.hidden) return;
-
-    const rect = getActiveRect();
+    const rect = isVisible(item.container) ? item.container.getBoundingClientRect() : null;
     const viewportWidth = window.innerWidth || 1024;
     const viewportHeight = window.innerHeight || 768;
-    const dockRect = active.dock.getBoundingClientRect();
-    const width = dockRect.width || 140;
-    const height = dockRect.height || 36;
+    const dockRect = item.dock.getBoundingClientRect();
+    const width = dockRect.width || 120;
+    const height = dockRect.height || 34;
     const margin = 12;
     const minTop = 72;
 
     if (!rect || rect.bottom <= minTop || rect.top >= viewportHeight) {
-      active.dock.style.visibility = "hidden";
+      item.dock.style.visibility = "hidden";
       return;
     }
-    active.dock.style.visibility = "visible";
+    item.dock.style.visibility = "visible";
 
-    // 优先放在正文右侧；屏幕不够宽时贴右边浮层显示，不插入正文 DOM
     let left = rect.right + 16;
     if (left + width + margin > viewportWidth) {
       left = Math.max(margin, viewportWidth - width - margin);
     }
 
-    // 跟随内容：在内容可见范围内贴顶/贴底，内容离开视口时隐藏
     let top = rect.top + 16;
     if (top < minTop) top = minTop;
     const maxTop = rect.bottom - height - 12;
     if (top > maxTop) top = maxTop;
     if (top < 8) top = 8;
 
-    active.dock.style.left = `${Math.round(left)}px`;
-    active.dock.style.top = `${Math.round(top)}px`;
+    item.dock.style.left = `${Math.round(left)}px`;
+    item.dock.style.top = `${Math.round(top)}px`;
   }
 
-  function schedulePositionDock() {
+  function schedulePositionAll() {
     if (positionFrame !== null) return;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (callback) => setTimeout(callback, 16);
     positionFrame = raf(() => {
       positionFrame = null;
-      positionDock();
+      for (const item of items) positionDock(item);
     });
   }
 
@@ -368,31 +360,51 @@
     return chunks;
   }
 
-  async function translateContent() {
-    if (!active || active.state === "translating") return;
-    const pathAtStart = active.path;
-    const entries = collectActiveEntries();
+  async function translateItem(item) {
+    if (!item || item.state === "translating" || !items.includes(item)) return;
+    const entries = collectItemEntries(item);
     if (entries.length === 0) {
-      setStatus("没有需要翻译的段落");
+      setItemStatus(item, "没有需要翻译的段落");
       return;
     }
 
-    active.state = "translating";
-    updateToolbar();
+    item.cancelRequested = false;
+    item.currentRequestId = null;
+    item.entries.clear();
+    item.state = "translating";
+    updateItemToolbar(item);
 
     const chunks = chunkEntries(entries);
     let doneBlocks = 0;
     let failedBlocks = 0;
     let lastError = "";
+    let canceled = false;
 
     for (let index = 0; index < chunks.length; index++) {
-      if (!active || active.path !== pathAtStart) return;
+      if (item.cancelRequested || !items.includes(item) || !item.dock.isConnected) {
+        canceled = item.cancelRequested;
+        break;
+      }
       const chunk = chunks[index];
-      setStatus(`正在翻译 ${doneBlocks}/${entries.length}…`);
+      setItemStatus(item, `正在翻译 ${doneBlocks}/${entries.length}…`);
 
+      const requestId = `content-${Date.now()}-${++requestSeq}`;
+      item.currentRequestId = requestId;
       try {
-        const translations = await requestChunk(chunk.map((entry) => ({ id: entry.id, text: entry.text })));
+        const translations = await requestChunk(
+          chunk.map((entry) => ({ id: entry.id, text: entry.text })),
+          requestId
+        );
+        item.currentRequestId = null;
+        if (item.cancelRequested || !items.includes(item) || !item.dock.isConnected) {
+          canceled = item.cancelRequested;
+          break;
+        }
         for (const entry of chunk) {
+          if (item.cancelRequested) {
+            canceled = true;
+            break;
+          }
           const translated = translations[entry.id];
           if (typeof translated !== "string" || !translated) {
             failedBlocks++;
@@ -404,65 +416,105 @@
             continue;
           }
           const originalNodes = Array.from(entry.block.childNodes).map((node) => node.cloneNode(true));
-          active.entries.set(entry.block, {
+          item.entries.set(entry.block, {
             originalNodes,
             translatedFragment: fragment.cloneNode(true),
           });
           entry.block.replaceChildren(fragment);
           doneBlocks++;
         }
+        if (canceled) break;
       } catch (error) {
+        item.currentRequestId = null;
+        if (item.cancelRequested || (error && error.canceled)) {
+          canceled = true;
+          break;
+        }
         failedBlocks += chunk.length;
         lastError = error && error.message ? error.message : "翻译失败";
       }
     }
 
-    if (!active || active.path !== pathAtStart) return;
+    if (!items.includes(item) || !item.dock.isConnected) return;
+
+    if (canceled || item.cancelRequested) {
+      // 取消时还原本次已经替换的段落，恢复到原文状态
+      for (const [block, data] of item.entries) {
+        if (!block.isConnected) continue;
+        block.replaceChildren(...data.originalNodes.map((node) => node.cloneNode(true)));
+      }
+      item.entries.clear();
+      item.cancelRequested = false;
+      item.currentRequestId = null;
+      item.state = "original";
+      setItemStatus(item, "已取消", false);
+      updateItemToolbar(item);
+      return;
+    }
 
     if (doneBlocks > 0) {
-      active.state = "translated";
-      setStatus(
+      item.state = "translated";
+      setItemStatus(
+        item,
         failedBlocks > 0
           ? `已翻译 ${doneBlocks} 段，${failedBlocks} 段失败${lastError ? `：${lastError}` : ""}`
           : `已翻译 ${doneBlocks} 段`,
         failedBlocks > 0
       );
     } else {
-      active.state = "original";
-      setStatus(lastError || "翻译失败", true);
+      item.state = "original";
+      setItemStatus(item, lastError || "翻译失败", true);
     }
-    updateToolbar();
+    updateItemToolbar(item);
   }
 
-  function toggleContent() {
-    if (!active || active.state === "translating") return;
-
-    if (active.state === "original") {
-      translateContent();
+  function toggleItem(item) {
+    if (!item) return;
+    if (item.state === "translating") {
+      cancelItem(item);
       return;
     }
 
-    if (active.state === "translated") {
-      for (const [block, data] of active.entries) {
+    if (item.state === "original") {
+      translateItem(item);
+      return;
+    }
+
+    if (item.state === "translated") {
+      for (const [block, data] of item.entries) {
         if (!block.isConnected) continue;
         block.replaceChildren(...data.originalNodes.map((node) => node.cloneNode(true)));
       }
-      active.state = "original-shown";
-      updateToolbar();
+      item.state = "original-shown";
+      updateItemToolbar(item);
       return;
     }
 
-    if (active.state === "original-shown") {
-      for (const [block, data] of active.entries) {
+    if (item.state === "original-shown") {
+      for (const [block, data] of item.entries) {
         if (!block.isConnected) continue;
         block.replaceChildren(data.translatedFragment.cloneNode(true));
       }
-      active.state = "translated";
-      updateToolbar();
+      item.state = "translated";
+      updateItemToolbar(item);
     }
   }
 
-  function createDock(context) {
+  function createItem(kind, container, baseLabel) {
+    const item = {
+      kind,
+      container,
+      baseLabel,
+      state: "original",
+      entries: new Map(),
+      dock: null,
+      button: null,
+      labelEl: null,
+      statusEl: null,
+      cancelRequested: false,
+      currentRequestId: null,
+    };
+
     const dock = document.createElement("div");
     dock.className = "githubcn-content-dock";
     dock.style.cssText =
@@ -478,10 +530,10 @@
     button.title = "GithubCN 内容翻译";
     button.style.cssText =
       "pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
-    button.addEventListener("click", toggleContent);
+    button.addEventListener("click", () => toggleItem(item));
 
-    const label = document.createElement("span");
-    label.textContent = context.baseLabel;
+    const labelEl = document.createElement("span");
+    labelEl.textContent = baseLabel;
     if (iconUrl) {
       const icon = document.createElement("img");
       icon.src = iconUrl;
@@ -490,7 +542,7 @@
       icon.style.cssText = "display:block;width:16px;height:16px;pointer-events:none;";
       button.appendChild(icon);
     }
-    button.appendChild(label);
+    button.appendChild(labelEl);
 
     const statusEl = document.createElement("span");
     statusEl.hidden = true;
@@ -501,66 +553,110 @@
     dock.appendChild(statusEl);
     document.body.appendChild(dock);
 
-    active = {
-      path: location.pathname,
-      mode: context.mode,
-      baseLabel: context.baseLabel,
-      container: context.container || null,
-      dock,
-      button,
-      label,
-      statusEl,
-      state: "original",
-      entries: new Map(),
-    };
-    updateToolbar();
+    item.dock = dock;
+    item.button = button;
+    item.labelEl = labelEl;
+    item.statusEl = statusEl;
+    updateItemToolbar(item);
+    return item;
+  }
+
+  function cleanupAll() {
+    for (const item of items) {
+      if (item.state === "translating" && item.currentRequestId) {
+        item.cancelRequested = true;
+        sendCancel(item.currentRequestId);
+      }
+      if (item.dock) item.dock.remove();
+    }
+    items = [];
   }
 
   function scan() {
-    const context = detectContext();
-    if (!context) {
-      if (active && active.dock) active.dock.remove();
-      active = null;
+    if (location.pathname !== pathKey) {
+      cleanupAll();
+      pathKey = location.pathname;
+      mode = null;
+    }
+
+    const detected = detectMode();
+    if (detected !== mode) {
+      cleanupAll();
+      mode = detected;
+    }
+    if (!mode) {
+      cleanupAll();
       return;
     }
-    const sameTarget =
-      active &&
-      active.path === location.pathname &&
-      active.mode === context.mode &&
-      active.dock &&
-      active.dock.isConnected &&
-      (context.mode !== "readme" ||
-        (active.container === context.container && active.container && active.container.isConnected));
-    if (sameTarget) {
-      updateToolbar();
+
+    if (mode === "readme") {
+      const container = findReadmeContainer();
+      if (!container) {
+        cleanupAll();
+        return;
+      }
+      if (
+        items.length === 1 &&
+        items[0].kind === "readme" &&
+        items[0].container === container &&
+        items[0].dock.isConnected
+      ) {
+        updateItemToolbar(items[0]);
+        return;
+      }
+      cleanupAll();
+      items = [createItem("readme", container, "翻译 README")];
       return;
     }
-    if (active && active.dock) active.dock.remove();
-    active = null;
-    createDock(context);
+
+    // Issue / Pull Request：标题和每个正文/评论卡片独立翻译
+    const title = findIssueTitle();
+    const containers = getMarkdownContainers();
+
+    items = items.filter((item) => {
+      const stillValid =
+        item.container &&
+        item.container.isConnected &&
+        (item.kind === "title" ? item.container === title : containers.includes(item.container));
+      if (!stillValid) item.dock.remove();
+      return stillValid;
+    });
+
+    if (title && !items.some((item) => item.kind === "title")) {
+      items.push(createItem("title", title, "翻译标题"));
+    }
+    for (const container of containers) {
+      if (!items.some((item) => item.kind === "card" && item.container === container)) {
+        items.push(createItem("card", container, "翻译"));
+      }
+    }
   }
 
   function scheduleScan() {
-    const targetAlive =
-      active &&
-      active.dock &&
-      active.dock.isConnected &&
-      active.path === location.pathname &&
-      (active.mode !== "readme" || (active.container && active.container.isConnected));
-    if (targetAlive) return;
+    if (
+      mode === "readme" &&
+      items.length === 1 &&
+      items[0].dock &&
+      items[0].dock.isConnected &&
+      items[0].container &&
+      items[0].container.isConnected &&
+      items[0].container === findReadmeContainer()
+    ) {
+      return;
+    }
     if (scanTimer) clearTimeout(scanTimer);
     scanTimer = setTimeout(() => {
       scanTimer = null;
       scan();
-    }, 400);
+    }, 350);
   }
 
   function init() {
     loadLlmEnabled();
     scan();
-    window.addEventListener("resize", schedulePositionDock);
-    window.addEventListener("scroll", schedulePositionDock, { passive: true });
-    document.addEventListener("scroll", schedulePositionDock, { capture: true, passive: true });
+    window.addEventListener("resize", schedulePositionAll);
+    window.addEventListener("scroll", schedulePositionAll, { passive: true });
+    document.addEventListener("scroll", schedulePositionAll, { capture: true, passive: true });
     for (const eventName of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
       document.addEventListener(eventName, () => setTimeout(scan, 200));
     }

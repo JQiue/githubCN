@@ -416,6 +416,81 @@ test("README 翻译：参数与配置校验", async () => {
   assert.match(r4.error, /段落过长/);
 });
 
+test("内容翻译：支持取消进行中的请求，取消后不写入缓存", async () => {
+  let markStarted;
+  const started = new Promise((resolve) => {
+    markStarted = resolve;
+  });
+  const env = loadBackground({
+    settings: ENABLED_SETTINGS,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        markStarted();
+        init.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        });
+      }),
+  });
+
+  const pending = env.send({
+    type: "githubcn:readme-translate",
+    requestId: "req-cancel-1",
+    blocks: [{ id: "0", text: "Use ⟦0⟧ command." }],
+  });
+  await started;
+  const cancel = await env.send({ type: "githubcn:cancel", requestId: "req-cancel-1" });
+  assert.equal(cancel.ok, true);
+
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.canceled, true);
+  assert.match(result.error, /已取消/);
+  assert.equal("llmReadmeCache" in env.data, false);
+
+  const unknown = await env.send({ type: "githubcn:cancel", requestId: "not-running" });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /没有进行中的请求/);
+});
+
+test("内容翻译：不同卡片/页面共享同一段落缓存，只请求未命中的段落", async () => {
+  const env = loadBackground({
+    settings: ENABLED_SETTINGS,
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(JSON.parse(init.body).messages[1].content);
+      const translations = {};
+      for (const block of payload.blocks) translations[block.id] = `译文：${block.text}`;
+      return jsonResponse(200, { choices: [{ message: { content: JSON.stringify({ translations }) } }] });
+    },
+  });
+
+  const first = await env.send({
+    type: "githubcn:readme-translate",
+    requestId: "card-a",
+    blocks: [{ id: "0", text: "First card paragraph." }],
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.translations["0"], "译文：First card paragraph.");
+  assert.equal(env.fetchCalls.length, 1);
+
+  // 另一个卡片/页面出现相同段落 + 一个新段落：相同段落走缓存，只请求新段落
+  const second = await env.send({
+    type: "githubcn:readme-translate",
+    requestId: "card-b",
+    blocks: [
+      { id: "0", text: "First card paragraph." },
+      { id: "1", text: "Second card paragraph." },
+    ],
+  });
+  assert.equal(second.ok, true);
+  assert.equal(second.translations["0"], "译文：First card paragraph.");
+  assert.equal(second.translations["1"], "译文：Second card paragraph.");
+  assert.equal(env.fetchCalls.length, 2);
+  const secondPayload = JSON.parse(env.fetchCalls[1].body.messages[1].content);
+  assert.deepEqual(secondPayload.blocks, [{ id: "1", text: "Second card paragraph." }]);
+});
+
 test("扩展图标点击配置为打开侧边栏；管理词库消息打开侧边栏并在失败时回退到标签页", async () => {
   const env = loadBackground({ settings: { ...ENABLED_SETTINGS, enabled: false } });
   assert.deepEqual(toPlain(env.sidePanelState.behavior), { openPanelOnActionClick: true });

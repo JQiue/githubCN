@@ -32,6 +32,7 @@ const LLM_README_CACHE_KEY = "llmReadmeCache";
 const REQUEST_TIMEOUT_MS = 30000;
 const README_TIMEOUT_MS = 60000;
 const MAX_TEXT_LENGTH = 500;
+const activeContentRequests = new Map();
 
 function storageGet(keys) {
   return new Promise((resolve) => {
@@ -166,7 +167,7 @@ async function handleSuggest(rawText) {
   return { ok: true, translation: result.translation, cached: false };
 }
 
-async function requestReadmeTranslation(settings, blocks) {
+async function requestReadmeTranslation(settings, blocks, requestId) {
   const granted = await hasHostPermission(settings.endpoint);
   if (!granted) {
     return { ok: false, error: "尚未授权访问该接口域名，请到设置页重新保存并授权" };
@@ -180,6 +181,7 @@ async function requestReadmeTranslation(settings, blocks) {
   }
 
   const controller = new AbortController();
+  if (requestId) activeContentRequests.set(String(requestId), controller);
   const timer = setTimeout(() => controller.abort(), README_TIMEOUT_MS);
   let response;
   let bodyText;
@@ -192,12 +194,16 @@ async function requestReadmeTranslation(settings, blocks) {
     });
     bodyText = await response.text();
   } catch (error) {
+    if (controller.__githubcnCanceled) {
+      return { ok: false, error: "已取消", canceled: true };
+    }
     if (error && error.name === "AbortError") {
       return { ok: false, error: "内容翻译请求超时（60 秒），请减少内容后重试或更换模型" };
     }
     return { ok: false, error: `无法连接 LLM 接口：${error && error.message ? error.message : "网络错误"}` };
   } finally {
     clearTimeout(timer);
+    if (requestId) activeContentRequests.delete(String(requestId));
   }
 
   if (!response.ok) {
@@ -233,7 +239,7 @@ async function requestReadmeTranslation(settings, blocks) {
   return { ok: true, translations };
 }
 
-async function handleReadmeTranslate(rawBlocks) {
+async function handleReadmeTranslate(rawBlocks, requestId) {
   if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
     return { ok: false, error: "没有可翻译的内容" };
   }
@@ -293,8 +299,10 @@ async function handleReadmeTranslate(rawBlocks) {
   if (uncached.length > 0) {
     const result = await requestReadmeTranslation(
       settings,
-      uncached.map(({ id, text }) => ({ id, text }))
+      uncached.map(({ id, text }) => ({ id, text })),
+      requestId
     );
+    if (result.canceled) return result;
     if (!result.ok) {
       if (Object.keys(translations).length === 0) return result;
       return { ok: true, translations, warning: result.error };
@@ -356,10 +364,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "githubcn:readme-translate") {
-    handleReadmeTranslate(message.blocks)
+    handleReadmeTranslate(message.blocks, message.requestId)
       .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: `内容翻译失败：${error && error.message ? error.message : "未知错误"}` }));
     return true;
+  }
+
+  if (message.type === "githubcn:cancel") {
+    const requestId = message.requestId ? String(message.requestId) : "";
+    const controller = requestId ? activeContentRequests.get(requestId) : null;
+    if (controller) {
+      controller.__githubcnCanceled = true;
+      controller.abort();
+      sendResponse({ ok: true });
+    } else {
+      sendResponse({ ok: false, error: "没有进行中的请求" });
+    }
+    return;
   }
 });
 
