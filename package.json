@@ -5,14 +5,13 @@
   "scripts": {
     "check": "node scripts/check-translations.mjs",
     "test": "node --test",
-    "publish": "node scripts/publish.mjs"
+    "package": "node scripts/package.mjs"
   },
   "keywords": [],
   "author": "JQiue",
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "compressing": "^1.6.2",
-    "dotenv": "^16.0.3"
+    "compressing": "^1.6.2"
   }
 }

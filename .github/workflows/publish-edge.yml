@@ -61,16 +61,19 @@ jobs:
             exit 1
           fi
 
-      - name: Package and publish to Edge Add-ons
-        env:
-          PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
-          CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
-          API_KEY: ${{ secrets.EDGE_API_KEY }}
-          CLIENT_SECRET: ${{ secrets.EDGE_CLIENT_SECRET }}
-          ACCESS_TOKEN_URL: ${{ secrets.EDGE_ACCESS_TOKEN_URL }}
-          PUBLISH_NOTES: ${{ inputs.notes }}
-          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
-        run: pnpm run publish
+      - name: Build extension package
+        run: pnpm run package
+
+      - name: Publish to Edge Add-ons
+        uses: hamzahamidi/publish-to-edge-add-ons@v1
+        with:
+          api-key: ${{ secrets.EDGE_API_KEY }}
+          client-id: ${{ secrets.EDGE_CLIENT_ID }}
+          product-id: ${{ secrets.EDGE_PRODUCT_ID }}
+          zip: dist.zip
+          publish: true
+          dry-run: ${{ inputs.dry_run && 'true' || 'false' }}
+          certification-notes: ${{ inputs.notes }}
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
