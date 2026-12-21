@@ -5,7 +5,7 @@
   "scripts": {
     "check": "node scripts/check-translations.mjs",
     "test": "node --test",
-    "publish": "node app.js"
+    "publish": "node scripts/publish.mjs"
   },
   "keywords": [],
   "author": "JQiue",
