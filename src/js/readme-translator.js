@@ -1,0 +1,398 @@
+// GitHubCN README 按需翻译：在仓库首页 README 区域添加按钮，点击后通过 LLM 翻译正文，
+// 保留行内代码/链接/强调等结构，支持一键切换原文/译文，并按段落缓存。
+(function () {
+  const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, td, th, summary, figcaption";
+  const ATOMIC_TAGS = new Set(["code", "kbd", "img", "br", "svg", "input", "button", "hr"]);
+  const WRAPPER_TAGS = new Set(["a", "strong", "em", "b", "i", "del", "s", "u", "sup", "sub", "mark", "small"]);
+  const MAX_BLOCK_CHARS = 3000;
+  const CHUNK_MAX_BLOCKS = 6;
+  const CHUNK_MAX_CHARS = 2000;
+  const TOKEN_PATTERN = /⟦(\/?)(\d+)⟧/g;
+
+  let llmEnabled = false;
+  let active = null;
+  let scanTimer = null;
+
+  function loadLlmEnabled() {
+    const storage = globalThis.chrome && globalThis.chrome.storage ? globalThis.chrome.storage : null;
+    if (!storage || !storage.local) return;
+
+    const apply = (settings) => {
+      llmEnabled = Boolean(
+        settings &&
+          settings.enabled &&
+          String(settings.endpoint || "").trim() &&
+          String(settings.model || "").trim()
+      );
+      updateToolbar();
+    };
+
+    try {
+      storage.local.get(["llmSettings"], (result) => apply(result && result.llmSettings));
+      if (storage.onChanged && storage.onChanged.addListener) {
+        storage.onChanged.addListener((changes, areaName) => {
+          if (areaName !== "local" || !changes.llmSettings) return;
+          apply(changes.llmSettings.newValue);
+        });
+      }
+    } catch {
+      // 存储不可用时保持禁用
+    }
+  }
+
+  function findReadmeContainer() {
+    const direct = document.querySelector(
+      "#readme .markdown-body, [data-testid='readme'] .markdown-body, .readme .markdown-body"
+    );
+    if (direct) return direct;
+    if (/^\/[^/]+\/[^/]+\/?$/.test(location.pathname)) {
+      const article = document.querySelector("article.markdown-body");
+      if (article && !article.closest(".comment-body")) return article;
+    }
+    return null;
+  }
+
+  function serializeBlock(block) {
+    const tokens = [];
+    let text = "";
+    let invalid = false;
+
+    function walk(node) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const value = node.nodeValue || "";
+        if (value.includes("⟦") || value.includes("⟧")) invalid = true;
+        text += value;
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+      if (node.matches && node.matches("a.anchor")) return;
+      const tag = node.tagName.toLowerCase();
+      if (tag === "script" || tag === "style" || tag === "svg" || tag === "template") return;
+
+      if (ATOMIC_TAGS.has(tag)) {
+        const id = tokens.length;
+        tokens.push({ type: "atomic", node: node.cloneNode(true) });
+        text += `⟦${id}⟧`;
+        return;
+      }
+
+      if (WRAPPER_TAGS.has(tag)) {
+        const id = tokens.length;
+        tokens.push({ type: "wrapper", node: node.cloneNode(false) });
+        text += `⟦${id}⟧`;
+        for (const child of node.childNodes) walk(child);
+        text += `⟦/${id}⟧`;
+        return;
+      }
+
+      for (const child of node.childNodes) walk(child);
+    }
+
+    for (const child of block.childNodes) walk(child);
+    if (invalid) return null;
+
+    const normalized = text.replace(/\s+/g, " ").trim();
+    if (!normalized) return null;
+    return { text: normalized, tokens };
+  }
+
+  function collectEntries(container) {
+    const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
+    const entries = [];
+    let id = 0;
+
+    for (const block of blocks) {
+      if (block.closest("pre, code, .anchor, svg, [hidden]")) continue;
+      if (block.querySelector(BLOCK_SELECTOR)) continue;
+
+      const serialized = serializeBlock(block);
+      if (!serialized) continue;
+      const { text, tokens } = serialized;
+      if (text.length > MAX_BLOCK_CHARS) continue;
+      if (!/[A-Za-z]/.test(text.replace(/⟦\/?\d+⟧/g, ""))) continue;
+
+      entries.push({ id: String(id++), block, text, tokens });
+    }
+    return entries;
+  }
+
+  function rebuildBlock(translatedText, tokens) {
+    const fragment = document.createDocumentFragment();
+    const stack = [];
+    const used = new Set();
+    let container = fragment;
+    let lastIndex = 0;
+
+    const appendText = (value) => {
+      if (value) container.appendChild(document.createTextNode(value));
+    };
+
+    TOKEN_PATTERN.lastIndex = 0;
+    let match;
+    while ((match = TOKEN_PATTERN.exec(translatedText))) {
+      appendText(translatedText.slice(lastIndex, match.index));
+      lastIndex = TOKEN_PATTERN.lastIndex;
+
+      const closing = match[1] === "/";
+      const id = Number(match[2]);
+      const token = tokens[id];
+      if (!token) return null;
+
+      if (closing) {
+        if (token.type !== "wrapper") return null;
+        if (stack.length === 0 || stack[stack.length - 1].id !== id) return null;
+        stack.pop();
+        container = stack.length > 0 ? stack[stack.length - 1].node : fragment;
+      } else {
+        if (used.has(id)) return null;
+        used.add(id);
+        if (token.type === "atomic") {
+          container.appendChild(token.node.cloneNode(true));
+        } else {
+          const clone = token.node.cloneNode(false);
+          container.appendChild(clone);
+          stack.push({ id, node: clone });
+          container = clone;
+        }
+      }
+    }
+
+    appendText(translatedText.slice(lastIndex));
+    if (stack.length !== 0) return null;
+    if (used.size !== tokens.length) return null;
+    return fragment;
+  }
+
+  function requestChunk(blocks) {
+    return new Promise((resolve, reject) => {
+      const runtime = globalThis.chrome && globalThis.chrome.runtime;
+      if (!runtime || typeof runtime.sendMessage !== "function") {
+        reject(new Error("当前环境不支持 LLM 翻译"));
+        return;
+      }
+      try {
+        runtime.sendMessage({ type: "githubcn:readme-translate", blocks }, (response) => {
+          const lastError = runtime.lastError;
+          if (lastError) {
+            reject(new Error(`无法连接扩展后台：${lastError.message || "未知错误"}`));
+            return;
+          }
+          if (!response) {
+            reject(new Error("扩展后台没有响应，请刷新页面后重试"));
+            return;
+          }
+          if (response.ok) resolve(response.translations || {});
+          else reject(new Error(response.error || "README 翻译失败"));
+        });
+      } catch (error) {
+        reject(new Error(`README 翻译失败：${error && error.message ? error.message : "未知错误"}`));
+      }
+    });
+  }
+
+  function setStatus(text, isError) {
+    if (!active || !active.statusEl) return;
+    active.statusEl.textContent = text || "";
+    active.statusEl.style.color = isError
+      ? "var(--fgColor-danger, #cf222e)"
+      : "var(--fgColor-muted, #656d76)";
+  }
+
+  function updateToolbar() {
+    if (!active) return;
+    const { state, button, toolbar } = active;
+    if (state === "translating") {
+      button.textContent = "翻译中…";
+      button.disabled = true;
+    } else {
+      button.disabled = false;
+      if (state === "translated") button.textContent = "显示原文";
+      else if (state === "original-shown") button.textContent = "显示译文";
+      else button.textContent = "翻译 README";
+    }
+    toolbar.hidden = !llmEnabled && state === "original";
+  }
+
+  function chunkEntries(entries) {
+    const chunks = [];
+    let current = [];
+    let chars = 0;
+    for (const entry of entries) {
+      if (
+        current.length > 0 &&
+        (current.length >= CHUNK_MAX_BLOCKS || chars + entry.text.length > CHUNK_MAX_CHARS)
+      ) {
+        chunks.push(current);
+        current = [];
+        chars = 0;
+      }
+      current.push(entry);
+      chars += entry.text.length;
+    }
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+  }
+
+  async function translateReadme() {
+    if (!active || active.state === "translating") return;
+    const container = active.container;
+    const entries = collectEntries(container);
+    if (entries.length === 0) {
+      setStatus("没有需要翻译的段落");
+      return;
+    }
+
+    active.state = "translating";
+    updateToolbar();
+
+    const chunks = chunkEntries(entries);
+    let doneBlocks = 0;
+    let failedBlocks = 0;
+    let lastError = "";
+
+    for (let index = 0; index < chunks.length; index++) {
+      if (!active || active.container !== container) return;
+      const chunk = chunks[index];
+      setStatus(`正在翻译 ${doneBlocks}/${entries.length}…`);
+
+      try {
+        const translations = await requestChunk(chunk.map((entry) => ({ id: entry.id, text: entry.text })));
+        for (const entry of chunk) {
+          const translated = translations[entry.id];
+          if (typeof translated !== "string" || !translated) {
+            failedBlocks++;
+            continue;
+          }
+          const fragment = rebuildBlock(translated, entry.tokens);
+          if (!fragment) {
+            failedBlocks++;
+            continue;
+          }
+          const originalNodes = Array.from(entry.block.childNodes).map((node) => node.cloneNode(true));
+          active.entries.set(entry.block, {
+            originalNodes,
+            translatedFragment: fragment.cloneNode(true),
+          });
+          entry.block.replaceChildren(fragment);
+          doneBlocks++;
+        }
+      } catch (error) {
+        failedBlocks += chunk.length;
+        lastError = error && error.message ? error.message : "翻译失败";
+      }
+    }
+
+    if (!active || active.container !== container) return;
+
+    if (doneBlocks > 0) {
+      active.state = "translated";
+      setStatus(
+        failedBlocks > 0
+          ? `已翻译 ${doneBlocks} 段，${failedBlocks} 段失败${lastError ? `：${lastError}` : ""}`
+          : `已翻译 ${doneBlocks} 段`,
+        failedBlocks > 0
+      );
+    } else {
+      active.state = "original";
+      setStatus(lastError || "翻译失败", true);
+    }
+    updateToolbar();
+  }
+
+  function toggleReadme() {
+    if (!active || active.state === "translating") return;
+
+    if (active.state === "original") {
+      translateReadme();
+      return;
+    }
+
+    if (active.state === "translated") {
+      for (const [block, data] of active.entries) {
+        if (!block.isConnected) continue;
+        block.replaceChildren(...data.originalNodes.map((node) => node.cloneNode(true)));
+      }
+      active.state = "original-shown";
+      updateToolbar();
+      return;
+    }
+
+    if (active.state === "original-shown") {
+      for (const [block, data] of active.entries) {
+        if (!block.isConnected) continue;
+        block.replaceChildren(data.translatedFragment.cloneNode(true));
+      }
+      active.state = "translated";
+      updateToolbar();
+    }
+  }
+
+  function createToolbar(container) {
+    const toolbar = document.createElement("div");
+    toolbar.className = "githubcn-readme-toolbar";
+    toolbar.style.cssText =
+      "display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',sans-serif;font-size:13px;line-height:1.5;";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "翻译 README";
+    button.style.cssText =
+      "cursor:pointer;padding:5px 12px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:6px;background:var(--button-default-bgColor-rest,#f6f8fa);color:var(--fgColor-default,#1f2328);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;";
+    button.addEventListener("click", toggleReadme);
+
+    const statusEl = document.createElement("span");
+    statusEl.style.cssText = "color:var(--fgColor-muted,#656d76);font-size:12px;";
+
+    toolbar.appendChild(button);
+    toolbar.appendChild(statusEl);
+    container.parentNode.insertBefore(toolbar, container);
+
+    active = {
+      container,
+      toolbar,
+      button,
+      statusEl,
+      state: "original",
+      entries: new Map(),
+    };
+    updateToolbar();
+  }
+
+  function scan() {
+    const container = findReadmeContainer();
+    if (!container) return;
+    if (active && active.container === container && active.toolbar && active.toolbar.isConnected) {
+      updateToolbar();
+      return;
+    }
+    if (active && active.toolbar && active.toolbar.isConnected) active.toolbar.remove();
+    active = null;
+    createToolbar(container);
+  }
+
+  function scheduleScan() {
+    if (active && active.toolbar && active.toolbar.isConnected && active.container && active.container.isConnected) {
+      return;
+    }
+    if (scanTimer) clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      scanTimer = null;
+      scan();
+    }, 400);
+  }
+
+  function init() {
+    loadLlmEnabled();
+    scan();
+    for (const eventName of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
+      document.addEventListener(eventName, () => setTimeout(scan, 200));
+    }
+    if (document.body) {
+      const observer = new MutationObserver(scheduleScan);
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  init();
+})();

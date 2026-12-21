@@ -190,7 +190,7 @@
    * - 未自定义 Content-Type 时默认 application/json；
    * - API Key 留空或已自定义 Authorization 时（如本地 Ollama / Azure api-key）不自动添加 Bearer。
    */
-  function buildChatRequest(settings, text) {
+  function createChatRequest(settings, messages) {
     const s = normalizeSettings(settings);
     if (!s.endpoint) throw new Error("请先填写 LLM 接口地址");
     if (!s.model) throw new Error("请先填写模型名称");
@@ -208,10 +208,97 @@
       headers,
       body: {
         model: s.model,
-        messages: buildPromptMessages(text),
+        messages,
         stream: false,
       },
     };
+  }
+
+  function buildChatRequest(settings, text) {
+    return createChatRequest(settings, buildPromptMessages(text));
+  }
+
+  function buildReadmePromptMessages(blocks) {
+    const system = [
+      "你是 GitHub README 技术文档翻译助手。用户会给出若干段从 README 提取的文本，请逐段翻译为简体中文。",
+      "规则：",
+      "1. 只翻译自然语言，保持技术含义准确、表达自然。",
+      "2. 文本中的占位符形如 ⟦0⟧ 或 ⟦1⟧...⟦/1⟧，代表行内代码、图片或链接。必须原样保留所有占位符（数字与斜杠都不能改），不要翻译或删除它们，可以按中文语序调整位置。",
+      "3. 不要输出 Markdown 代码块、不要解释，只输出一个 JSON 对象。",
+      '4. JSON 格式：{"translations":{"<id>":"<中文译文>"}}，每个输入的 id 都必须返回对应译文。',
+    ].join("\n");
+
+    const payload = {
+      blocks: (blocks || []).map((block) => ({
+        id: String(block.id),
+        text: String(block.text ?? ""),
+      })),
+    };
+
+    return [
+      { role: "system", content: system },
+      { role: "user", content: JSON.stringify(payload) },
+    ];
+  }
+
+  function buildReadmeChatRequest(settings, blocks) {
+    return createChatRequest(settings, buildReadmePromptMessages(blocks));
+  }
+
+  function parseReadmeTranslations(content, blocks) {
+    if (typeof content !== "string" || !content.trim()) {
+      return { ok: false, error: "LLM 返回了空内容" };
+    }
+
+    let raw = content.trim();
+    const fenced = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+    if (fenced) raw = fenced[1].trim();
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: "LLM 返回的不是有效 JSON，请重试或更换模型" };
+    }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "LLM 返回格式不正确" };
+    }
+    const map =
+      parsed.translations && typeof parsed.translations === "object" && !Array.isArray(parsed.translations)
+        ? parsed.translations
+        : parsed;
+
+    const translations = {};
+    let count = 0;
+    for (const block of blocks || []) {
+      const id = String(block.id);
+      const value = map[id];
+      if (typeof value !== "string") continue;
+      const text = value.trim();
+      if (!text) continue;
+      translations[id] = text;
+      count++;
+    }
+    if (count === 0) {
+      return { ok: false, error: "LLM 没有返回有效的译文" };
+    }
+    return { ok: true, translations };
+  }
+
+  function extractReadmeTokens(text) {
+    return (String(text ?? "").match(/⟦\/?\d+⟧/g) || []).slice().sort();
+  }
+
+  /** 检查译文是否完整保留了原文中的 ⟦n⟧ / ⟦/n⟧ 占位符（数量与内容一致）。 */
+  function hasPreservedReadmeTokens(source, translation) {
+    const a = extractReadmeTokens(source);
+    const b = extractReadmeTokens(translation);
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
   }
 
   /**
@@ -322,7 +409,12 @@
     getOriginPattern,
     buildPromptMessages,
     buildChatRequest,
+    buildReadmePromptMessages,
+    buildReadmeChatRequest,
     parseSuggestionContent,
+    parseReadmeTranslations,
+    extractReadmeTokens,
+    hasPreservedReadmeTokens,
     validateSuggestion,
     makeCacheKey,
     mergeCacheEntry,

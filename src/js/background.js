@@ -17,15 +17,20 @@ const {
   buildChatRequest,
   getOriginPattern,
   parseSuggestionContent,
+  parseReadmeTranslations,
+  hasPreservedReadmeTokens,
   validateSuggestion,
   makeCacheKey,
   mergeCacheEntry,
   extractProviderError,
+  buildReadmeChatRequest,
 } = globalThis.GithubCNLLM;
 
 const LLM_SETTINGS_KEY = "llmSettings";
 const LLM_CACHE_KEY = "llmCache";
+const LLM_README_CACHE_KEY = "llmReadmeCache";
 const REQUEST_TIMEOUT_MS = 30000;
+const README_TIMEOUT_MS = 60000;
 const MAX_TEXT_LENGTH = 500;
 
 function storageGet(keys) {
@@ -161,6 +166,153 @@ async function handleSuggest(rawText) {
   return { ok: true, translation: result.translation, cached: false };
 }
 
+async function requestReadmeTranslation(settings, blocks) {
+  const granted = await hasHostPermission(settings.endpoint);
+  if (!granted) {
+    return { ok: false, error: "尚未授权访问该接口域名，请到设置页重新保存并授权" };
+  }
+
+  let request;
+  try {
+    request = buildReadmeChatRequest(settings, blocks);
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), README_TIMEOUT_MS);
+  let response;
+  let bodyText;
+  try {
+    response = await fetch(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body: JSON.stringify(request.body),
+      signal: controller.signal,
+    });
+    bodyText = await response.text();
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      return { ok: false, error: "README 翻译请求超时（60 秒），请减少内容后重试或更换模型" };
+    }
+    return { ok: false, error: `无法连接 LLM 接口：${error && error.message ? error.message : "网络错误"}` };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    return { ok: false, error: extractProviderError(response.status, bodyText) };
+  }
+
+  let data;
+  try {
+    data = JSON.parse(bodyText);
+  } catch {
+    return { ok: false, error: "LLM 接口返回了无法解析的响应" };
+  }
+
+  const content =
+    data && data.choices && data.choices[0] && data.choices[0].message
+      ? data.choices[0].message.content
+      : "";
+  const parsed = parseReadmeTranslations(typeof content === "string" ? content : "", blocks);
+  if (!parsed.ok) return parsed;
+
+  const translations = {};
+  for (const block of blocks) {
+    const id = String(block.id);
+    const value = parsed.translations[id];
+    if (typeof value !== "string" || !value) continue;
+    if (!hasPreservedReadmeTokens(block.text, value)) continue;
+    if (value === block.text.trim()) continue;
+    translations[id] = value;
+  }
+  if (Object.keys(translations).length === 0) {
+    return { ok: false, error: "LLM 返回的译文无效或未保留行内代码/链接占位符，请重试" };
+  }
+  return { ok: true, translations };
+}
+
+async function handleReadmeTranslate(rawBlocks) {
+  if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
+    return { ok: false, error: "没有可翻译的 README 内容" };
+  }
+  if (rawBlocks.length > 20) {
+    return { ok: false, error: "单次最多翻译 20 段，请分段重试" };
+  }
+
+  const blocks = [];
+  let totalChars = 0;
+  for (const raw of rawBlocks) {
+    if (!raw || typeof raw !== "object") continue;
+    const id = String(raw.id ?? "");
+    const text = normalizeKey(raw.text);
+    if (!id || !text) continue;
+    if (text.length > 4000) {
+      return { ok: false, error: "README 段落过长，无法翻译" };
+    }
+    totalChars += text.length;
+    blocks.push({ id, text });
+  }
+  if (blocks.length === 0) {
+    return { ok: false, error: "没有可翻译的 README 内容" };
+  }
+  if (totalChars > 8000) {
+    return { ok: false, error: "单次翻译内容过长，请分段重试" };
+  }
+
+  const stored = await storageGet([LLM_SETTINGS_KEY, LLM_README_CACHE_KEY]);
+  const settings = normalizeSettings(stored[LLM_SETTINGS_KEY]);
+  if (!settings.enabled) {
+    return { ok: false, error: "尚未启用 LLM 建议，请在设置页开启" };
+  }
+  if (!isLlmConfigured(settings)) {
+    return { ok: false, error: "LLM 设置不完整，请先在设置页填写接口地址和模型" };
+  }
+
+  const rawCache = stored[LLM_README_CACHE_KEY];
+  let cache = rawCache && typeof rawCache === "object" && !Array.isArray(rawCache) ? { ...rawCache } : {};
+  const translations = {};
+  const uncached = [];
+
+  for (const block of blocks) {
+    const cacheKey = makeCacheKey(settings, block.text);
+    const cached = cache[cacheKey];
+    if (
+      cached &&
+      typeof cached.value === "string" &&
+      cached.value &&
+      hasPreservedReadmeTokens(block.text, cached.value)
+    ) {
+      translations[block.id] = cached.value;
+    } else {
+      uncached.push({ ...block, cacheKey });
+    }
+  }
+
+  if (uncached.length > 0) {
+    const result = await requestReadmeTranslation(
+      settings,
+      uncached.map(({ id, text }) => ({ id, text }))
+    );
+    if (!result.ok) {
+      if (Object.keys(translations).length === 0) return result;
+      return { ok: true, translations, warning: result.error };
+    }
+
+    let timestamp = Date.now();
+    for (const block of uncached) {
+      const value = result.translations[block.id];
+      if (!value) continue;
+      translations[block.id] = value;
+      cache = mergeCacheEntry(cache, block.cacheKey, value, timestamp++, 1000);
+    }
+    await storageSet({ [LLM_README_CACHE_KEY]: cache });
+  }
+
+  return { ok: true, translations };
+}
+
 async function handleTest() {
   const stored = await storageGet([LLM_SETTINGS_KEY]);
   const settings = normalizeSettings(stored[LLM_SETTINGS_KEY]);
@@ -200,6 +352,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleTest()
       .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: `测试失败：${error && error.message ? error.message : "未知错误"}` }));
+    return true;
+  }
+
+  if (message.type === "githubcn:readme-translate") {
+    handleReadmeTranslate(message.blocks)
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: `README 翻译失败：${error && error.message ? error.message : "未知错误"}` }));
     return true;
   }
 });

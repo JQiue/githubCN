@@ -314,6 +314,108 @@ test("LLM 测试连接与打开选项页消息", async () => {
   assert.match(disabledResult.error, /请先勾选/);
 });
 
+test("README 翻译：按段落请求 LLM、校验占位符并写入独立缓存", async () => {
+  const env = loadBackground({
+    settings: ENABLED_SETTINGS,
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      const payload = JSON.parse(body.messages[1].content);
+      assert.equal(body.messages[0].content.includes("README"), true);
+      const translations = {};
+      for (const block of payload.blocks) {
+        translations[block.id] = block.text === "Use ⟦0⟧ to install." ? "使用 ⟦0⟧ 安装。" : "普通段落。";
+      }
+      return jsonResponse(200, { choices: [{ message: { content: JSON.stringify({ translations }) } }] });
+    },
+  });
+
+  const first = await env.send({
+    type: "githubcn:readme-translate",
+    blocks: [
+      { id: "0", text: "Use ⟦0⟧ to install." },
+      { id: "1", text: "Plain paragraph." },
+    ],
+  });
+  assert.deepEqual(toPlain(first), {
+    ok: true,
+    translations: { "0": "使用 ⟦0⟧ 安装。", "1": "普通段落。" },
+  });
+  assert.equal(env.fetchCalls.length, 1);
+  assert.equal(Object.keys(env.data.llmReadmeCache).length, 2);
+  assert.equal("llmCache" in env.data, false, "README 缓存应与界面短文案缓存分开");
+
+  // 第二次全部命中缓存，不再请求
+  const second = await env.send({
+    type: "githubcn:readme-translate",
+    blocks: [
+      { id: "0", text: "Use ⟦0⟧ to install." },
+      { id: "1", text: "Plain paragraph." },
+    ],
+  });
+  assert.equal(second.ok, true);
+  assert.equal(second.translations["0"], "使用 ⟦0⟧ 安装。");
+  assert.equal(env.fetchCalls.length, 1);
+
+  // 新增段落只请求新增部分，旧段落走缓存
+  const env2 = loadBackground({
+    settings: ENABLED_SETTINGS,
+    extraStorage: { llmReadmeCache: env.data.llmReadmeCache },
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(JSON.parse(init.body).messages[1].content);
+      assert.deepEqual(payload.blocks.map((b) => b.id), ["2"]);
+      return jsonResponse(200, { choices: [{ message: { content: '{"translations":{"2":"新段落。"}}' } }] });
+    },
+  });
+  const third = await env2.send({
+    type: "githubcn:readme-translate",
+    blocks: [
+      { id: "0", text: "Use ⟦0⟧ to install." },
+      { id: "2", text: "New paragraph." },
+    ],
+  });
+  assert.equal(third.ok, true);
+  assert.equal(third.translations["0"], "使用 ⟦0⟧ 安装。");
+  assert.equal(third.translations["2"], "新段落。");
+  assert.equal(env2.fetchCalls.length, 1);
+});
+
+test("README 翻译：拒绝未保留占位符的译文，不写入缓存", async () => {
+  const env = loadBackground({
+    settings: ENABLED_SETTINGS,
+    fetchImpl: async () =>
+      jsonResponse(200, { choices: [{ message: { content: '{"translations":{"0":"使用命令安装。"}}' } }] }),
+  });
+  const result = await env.send({
+    type: "githubcn:readme-translate",
+    blocks: [{ id: "0", text: "Use ⟦0⟧ command." }],
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /占位符/);
+  assert.equal("llmReadmeCache" in env.data, false);
+});
+
+test("README 翻译：参数与配置校验", async () => {
+  const disabled = loadBackground({ settings: { ...ENABLED_SETTINGS, enabled: false } });
+  const r1 = await disabled.send({ type: "githubcn:readme-translate", blocks: [{ id: "0", text: "Hello" }] });
+  assert.equal(r1.ok, false);
+  assert.match(r1.error, /尚未启用/);
+  assert.equal(disabled.fetchCalls.length, 0);
+
+  const enabled = loadBackground({ settings: ENABLED_SETTINGS });
+  const r2 = await enabled.send({ type: "githubcn:readme-translate", blocks: [] });
+  assert.equal(r2.ok, false);
+  assert.match(r2.error, /没有可翻译/);
+  const r3 = await enabled.send({ type: "githubcn:readme-translate", blocks: [{ id: "0", text: "   " }] });
+  assert.equal(r3.ok, false);
+  assert.match(r3.error, /没有可翻译/);
+  const r4 = await enabled.send({
+    type: "githubcn:readme-translate",
+    blocks: [{ id: "0", text: "x".repeat(4001) }],
+  });
+  assert.equal(r4.ok, false);
+  assert.match(r4.error, /段落过长/);
+});
+
 test("扩展图标点击配置为打开侧边栏；管理词库消息打开侧边栏并在失败时回退到标签页", async () => {
   const env = loadBackground({ settings: { ...ENABLED_SETTINGS, enabled: false } });
   assert.deepEqual(toPlain(env.sidePanelState.behavior), { openPanelOnActionClick: true });

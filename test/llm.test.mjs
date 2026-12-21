@@ -224,6 +224,51 @@ test("mergeCacheEntry 写入条目并淘汰最旧记录", () => {
   assert.deepEqual(toPlain(llm.mergeCacheEntry([], "x", "叉", 1)), { x: { value: "叉", at: 1 } });
 });
 
+test("README 翻译：提示词、请求构造、JSON 解析与占位符校验", () => {
+  const blocks = [
+    { id: "0", text: "Use ⟦0⟧ to install ⟦1⟧GitHubCN⟦/1⟧." },
+    { id: "1", text: "Plain paragraph." },
+  ];
+  const messages = toPlain(llm.buildReadmePromptMessages(blocks));
+  assert.equal(messages.length, 2);
+  assert.match(messages[0].content, /README/);
+  assert.match(messages[0].content, /⟦0⟧/);
+  const payload = JSON.parse(messages[1].content);
+  assert.deepEqual(payload.blocks, blocks);
+
+  const request = llm.buildReadmeChatRequest(
+    { enabled: true, endpoint: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "sk-test", headers: "X-Test: 1" },
+    blocks
+  );
+  assert.equal(request.url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(request.headers["X-Test"], "1");
+  assert.equal(request.headers.Authorization, "Bearer sk-test");
+  assert.equal(request.body.messages.length, 2);
+  assert.equal(request.body.stream, false);
+
+  assert.deepEqual(toPlain(llm.parseReadmeTranslations('{"translations":{"0":"使用 ⟦0⟧ 安装 ⟦1⟧GitHubCN⟦/1⟧。","1":"纯文本段落。"}}', blocks)), {
+    ok: true,
+    translations: { "0": "使用 ⟦0⟧ 安装 ⟦1⟧GitHubCN⟦/1⟧。", "1": "纯文本段落。" },
+  });
+  // 代码块包裹与部分返回
+  assert.deepEqual(toPlain(llm.parseReadmeTranslations('```json\n{"translations":{"0":"译文"}}\n```', blocks)), {
+    ok: true,
+    translations: { "0": "译文" },
+  });
+  // 直接返回 id 映射也兼容
+  assert.deepEqual(toPlain(llm.parseReadmeTranslations('{"1":"段落"}', blocks)), { ok: true, translations: { "1": "段落" } });
+  assert.equal(llm.parseReadmeTranslations("not json", blocks).ok, false);
+  assert.equal(llm.parseReadmeTranslations("[]", blocks).ok, false);
+  assert.equal(llm.parseReadmeTranslations('{"translations":{}}', blocks).ok, false);
+  assert.equal(llm.parseReadmeTranslations("", blocks).ok, false);
+
+  assert.deepEqual(toPlain(llm.extractReadmeTokens("a ⟦1⟧ b ⟦0⟧ c ⟦/1⟧")), ["⟦/1⟧", "⟦0⟧", "⟦1⟧"]);
+  assert.equal(llm.hasPreservedReadmeTokens("Use ⟦0⟧ and ⟦1⟧link⟦/1⟧", "使用 ⟦1⟧链接⟦/1⟧ 和 ⟦0⟧"), true);
+  assert.equal(llm.hasPreservedReadmeTokens("Use ⟦0⟧", "使用命令"), false);
+  assert.equal(llm.hasPreservedReadmeTokens("Use ⟦0⟧", "使用 ⟦1⟧"), false);
+  assert.equal(llm.hasPreservedReadmeTokens("Use ⟦0⟧ ⟦0⟧", "使用 ⟦0⟧"), false);
+});
+
 test("extractProviderError 输出友好的中文错误信息", () => {
   assert.match(llm.extractProviderError(401, '{"error":{"message":"Incorrect API key"}}'), /API Key 无效或没有权限（401）.*Incorrect API key/);
   assert.match(llm.extractProviderError(403, ""), /API Key 无效或没有权限（403）/);

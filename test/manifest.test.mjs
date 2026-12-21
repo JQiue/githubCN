@@ -8,10 +8,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcDir = path.join(root, "src");
 const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, "manifest.json"), "utf8"));
 
-test("manifest 2.0.0：侧边栏、设置页、权限与引用文件完整", () => {
+test("manifest 2.1.0：侧边栏、设置页、权限与引用文件完整", () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "2.0.0");
+  assert.equal(manifest.version, "2.1.0");
   assert.equal(manifest.version, JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version);
+  assert.ok(manifest.content_scripts[0].js.includes("js/readme-translator.js"));
 
   // 点击扩展图标打开右侧个人词库侧边栏
   assert.equal(manifest.action.default_title, "GithubCN 个人词库");
