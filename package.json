@@ -9,7 +9,7 @@
   },
   "keywords": [],
   "author": "JQiue",
-  "license": "ISC",
+  "license": "GPL-3.0-only",
   "type": "module",
   "dependencies": {
     "compressing": "^1.6.2"
