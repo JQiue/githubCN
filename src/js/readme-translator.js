@@ -203,15 +203,15 @@
 
   function updateToolbar() {
     if (!active) return;
-    const { state, button, dock } = active;
+    const { state, button, label, dock } = active;
     if (state === "translating") {
-      button.textContent = "翻译中…";
+      label.textContent = "翻译中…";
       button.disabled = true;
     } else {
       button.disabled = false;
-      if (state === "translated") button.textContent = "显示原文";
-      else if (state === "original-shown") button.textContent = "显示译文";
-      else button.textContent = "翻译 README";
+      if (state === "translated") label.textContent = "显示原文";
+      else if (state === "original-shown") label.textContent = "显示译文";
+      else label.textContent = "翻译 README";
     }
     dock.hidden = !llmEnabled && state === "original";
     positionDock();
@@ -384,12 +384,29 @@
     dock.style.cssText =
       "position:fixed;z-index:2147483646;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',sans-serif;font-size:13px;line-height:1.5;";
 
+    const iconUrl =
+      globalThis.chrome && globalThis.chrome.runtime && typeof globalThis.chrome.runtime.getURL === "function"
+        ? globalThis.chrome.runtime.getURL("img/icon-48.png")
+        : "";
+
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "翻译 README";
+    button.title = "GithubCN README 翻译";
     button.style.cssText =
-      "pointer-events:auto;cursor:pointer;padding:6px 12px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
+      "pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
     button.addEventListener("click", toggleReadme);
+
+    const label = document.createElement("span");
+    label.textContent = "翻译 README";
+    if (iconUrl) {
+      const icon = document.createElement("img");
+      icon.src = iconUrl;
+      icon.alt = "";
+      icon.setAttribute("aria-hidden", "true");
+      icon.style.cssText = "display:block;width:16px;height:16px;pointer-events:none;";
+      button.appendChild(icon);
+    }
+    button.appendChild(label);
 
     const statusEl = document.createElement("span");
     statusEl.hidden = true;
@@ -404,6 +421,7 @@
       container,
       dock,
       button,
+      label,
       statusEl,
       state: "original",
       entries: new Map(),
