@@ -8,7 +8,21 @@
     endpoint: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     apiKey: "",
+    headers: "",
   };
+
+  const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+  const MAX_CUSTOM_HEADERS = 30;
+  const FORBIDDEN_HEADER_NAMES = new Set([
+    "host",
+    "content-length",
+    "connection",
+    "transfer-encoding",
+    "upgrade",
+    "expect",
+    "cookie",
+    "set-cookie",
+  ]);
 
   const DEFAULT_GLOSSARY = [
     ["Issues", "问题"],
@@ -37,6 +51,16 @@
     ["Discussions", "讨论"],
   ];
 
+  function stringifyHeadersSetting(source) {
+    if (typeof source === "string") return source.replace(/\r\n?/g, "\n").trim();
+    if (source && typeof source === "object" && !Array.isArray(source)) {
+      return Object.entries(source)
+        .map(([name, value]) => `${name}: ${value ?? ""}`)
+        .join("\n");
+    }
+    return "";
+  }
+
   function normalizeSettings(input) {
     const source = input && typeof input === "object" ? input : {};
     return {
@@ -44,7 +68,57 @@
       endpoint: String(source.endpoint ?? DEFAULT_SETTINGS.endpoint).trim(),
       model: String(source.model ?? DEFAULT_SETTINGS.model).trim(),
       apiKey: String(source.apiKey ?? "").trim(),
+      headers: stringifyHeadersSetting(source.headers),
     };
+  }
+
+  /**
+   * 解析自定义请求头：每行一个 `Key: Value`（也接受对象映射）。
+   * 返回 { ok: true, headers } 或 { ok: false, error }。
+   */
+  function parseCustomHeaders(input) {
+    let text;
+    if (typeof input === "string") text = input;
+    else if (input == null) text = "";
+    else if (typeof input === "object" && !Array.isArray(input)) text = stringifyHeadersSetting(input);
+    else return { ok: false, error: "自定义请求头格式不正确" };
+
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    const collected = new Map();
+
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index].trim();
+      if (!line) continue;
+
+      const colon = line.indexOf(":");
+      if (colon <= 0) {
+        return { ok: false, error: `自定义请求头第 ${index + 1} 行格式应为 Key: Value` };
+      }
+      const name = line.slice(0, colon).trim();
+      const value = line.slice(colon + 1).trim();
+      if (!HEADER_NAME_PATTERN.test(name)) {
+        return { ok: false, error: `自定义请求头第 ${index + 1} 行的名称不合法：${name}` };
+      }
+      if (!value) {
+        return { ok: false, error: `自定义请求头第 ${index + 1} 行缺少值` };
+      }
+      if (FORBIDDEN_HEADER_NAMES.has(name.toLowerCase())) {
+        return { ok: false, error: `不支持设置请求头 ${name}` };
+      }
+      if (name.length > 100 || value.length > 2000) {
+        return { ok: false, error: `自定义请求头第 ${index + 1} 行过长` };
+      }
+
+      const key = name.toLowerCase();
+      if (!collected.has(key) && collected.size >= MAX_CUSTOM_HEADERS) {
+        return { ok: false, error: `自定义请求头最多 ${MAX_CUSTOM_HEADERS} 个` };
+      }
+      collected.set(key, { name, value });
+    }
+
+    const headers = {};
+    for (const { name, value } of collected.values()) headers[name] = value;
+    return { ok: true, headers };
   }
 
   function isLlmConfigured(settings) {
@@ -110,14 +184,24 @@
     ];
   }
 
-  /** 构造 OpenAI 兼容 /chat/completions 请求；API Key 留空时（如本地 Ollama）不发送 Authorization。 */
+  /**
+   * 构造 OpenAI 兼容 /chat/completions 请求。
+   * - 自定义请求头会覆盖同名默认头；
+   * - 未自定义 Content-Type 时默认 application/json；
+   * - API Key 留空或已自定义 Authorization 时（如本地 Ollama / Azure api-key）不自动添加 Bearer。
+   */
   function buildChatRequest(settings, text) {
     const s = normalizeSettings(settings);
     if (!s.endpoint) throw new Error("请先填写 LLM 接口地址");
     if (!s.model) throw new Error("请先填写模型名称");
 
-    const headers = { "Content-Type": "application/json" };
-    if (s.apiKey) headers.Authorization = `Bearer ${s.apiKey}`;
+    const custom = parseCustomHeaders(s.headers);
+    if (!custom.ok) throw new Error(custom.error);
+
+    const headers = { ...custom.headers };
+    const hasHeader = (lowerName) => Object.keys(headers).some((key) => key.toLowerCase() === lowerName);
+    if (!hasHeader("content-type")) headers["Content-Type"] = "application/json";
+    if (s.apiKey && !hasHeader("authorization")) headers.Authorization = `Bearer ${s.apiKey}`;
 
     return {
       url: resolveChatCompletionsUrl(s.endpoint),
@@ -232,6 +316,7 @@
     DEFAULT_SETTINGS,
     DEFAULT_GLOSSARY,
     normalizeSettings,
+    parseCustomHeaders,
     isLlmConfigured,
     resolveChatCompletionsUrl,
     getOriginPattern,

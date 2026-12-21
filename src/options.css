@@ -51,6 +51,12 @@ body {
   color: var(--muted);
 }
 
+.hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .small {
   font-size: 12px;
 }
@@ -165,6 +171,13 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.section-head h2 {
+  margin-bottom: 0;
 }
 
 .badge {

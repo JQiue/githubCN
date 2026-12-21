@@ -9,6 +9,7 @@
 
   const {
     normalizeSettings: normalizeLlmSettings,
+    parseCustomHeaders,
     getOriginPattern,
     isLlmConfigured,
   } = globalThis.GithubCNLLM;
@@ -23,6 +24,7 @@
     llmEndpoint: document.getElementById("llm-endpoint"),
     llmModel: document.getElementById("llm-model"),
     llmApiKey: document.getElementById("llm-api-key"),
+    llmHeaders: document.getElementById("llm-headers"),
     llmSave: document.getElementById("llm-save"),
     llmTest: document.getElementById("llm-test"),
     llmClearCache: document.getElementById("llm-clear-cache"),
@@ -58,6 +60,7 @@
     els.llmEndpoint.value = settings.endpoint;
     els.llmModel.value = settings.model;
     els.llmApiKey.value = settings.apiKey;
+    els.llmHeaders.value = settings.headers;
   }
 
   function setStatus(element, text, isError) {
@@ -140,7 +143,14 @@
       endpoint: els.llmEndpoint.value,
       model: els.llmModel.value,
       apiKey: els.llmApiKey.value,
+      headers: els.llmHeaders.value,
     });
+
+    const parsedHeaders = parseCustomHeaders(next.headers);
+    if (!parsedHeaders.ok) {
+      setStatus(els.llmStatus, parsedHeaders.error, true);
+      return;
+    }
 
     if (next.enabled) {
       if (!next.endpoint) {
@@ -167,7 +177,7 @@
           return;
         }
         if (!granted) {
-          setStatus(els.llmStatus, "未授权访问该接口域名，LLM 建议未启用。请重试并允许权限。", true);
+          setStatus(els.llmStatus, "未授权访问该接口域名，设置未保存", true);
           return;
         }
       }
@@ -204,12 +214,12 @@
       }
     }
 
-    setStatus(els.llmStatus, next.enabled ? "LLM 设置已保存并启用" : "LLM 设置已保存（未启用）", false);
+    setStatus(els.llmStatus, next.enabled ? "已保存并启用" : "已保存（未启用）", false);
   });
 
   els.llmTest.addEventListener("click", () => {
     if (!llmSettings.enabled || !isLlmConfigured(llmSettings)) {
-      setStatus(els.llmStatus, "请先保存并启用 LLM 设置，再测试连接", true);
+      setStatus(els.llmStatus, "请先保存并启用设置", true);
       return;
     }
     setStatus(els.llmStatus, "正在测试连接…", false);
@@ -226,7 +236,7 @@
         return;
       }
       if (response.ok) {
-        setStatus(els.llmStatus, `连接成功，示例：Issues → ${response.translation}`, false);
+        setStatus(els.llmStatus, `连接成功：Issues → ${response.translation}`, false);
       } else {
         setStatus(els.llmStatus, response.error || "测试失败", true);
       }

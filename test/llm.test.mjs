@@ -17,17 +17,59 @@ const llm = context.GithubCNLLM;
 
 test("normalizeSettings 提供默认值并规范化字段", () => {
   assert.deepEqual(toPlain(llm.normalizeSettings(null)), toPlain(llm.DEFAULT_SETTINGS));
-  assert.deepEqual(toPlain(llm.normalizeSettings({ enabled: 1, endpoint: " https://x.test/v1 ", model: " m ", apiKey: " k " })), {
-    enabled: true,
-    endpoint: "https://x.test/v1",
-    model: "m",
-    apiKey: "k",
-  });
+  assert.deepEqual(
+    toPlain(llm.normalizeSettings({ enabled: 1, endpoint: " https://x.test/v1 ", model: " m ", apiKey: " k ", headers: " X-A: 1 \r\n\r\n X-B: 2 " })),
+    {
+      enabled: true,
+      endpoint: "https://x.test/v1",
+      model: "m",
+      apiKey: "k",
+      headers: "X-A: 1 \n\n X-B: 2",
+    }
+  );
+  // 也兼容对象形式的请求头设置
+  assert.equal(llm.normalizeSettings({ headers: { "X-A": "1", "X-B": 2 } }).headers, "X-A: 1\nX-B: 2");
   // 显式清空 endpoint 不会被默认值覆盖
   assert.equal(llm.normalizeSettings({ endpoint: "" }).endpoint, "");
   assert.equal(llm.isLlmConfigured({ enabled: true, endpoint: "", model: "m" }), false);
   assert.equal(llm.isLlmConfigured({ enabled: false, endpoint: "https://x.test/v1", model: "m" }), false);
   assert.equal(llm.isLlmConfigured({ enabled: true, endpoint: "https://x.test/v1", model: "m" }), true);
+});
+
+test("parseCustomHeaders 解析每行 Key: Value 并校验非法输入", () => {
+  assert.deepEqual(toPlain(llm.parseCustomHeaders("")), { ok: true, headers: {} });
+  assert.deepEqual(toPlain(llm.parseCustomHeaders("  \n\n")), { ok: true, headers: {} });
+  assert.deepEqual(
+    toPlain(
+      llm.parseCustomHeaders(
+        "X-Custom-Header: abc\napi-key: secret-123\nHTTP-Referer: https://example.com/a?b=c\nX-Empty-Line: value:with:colon"
+      )
+    ),
+    {
+      ok: true,
+      headers: {
+        "X-Custom-Header": "abc",
+        "api-key": "secret-123",
+        "HTTP-Referer": "https://example.com/a?b=c",
+        "X-Empty-Line": "value:with:colon",
+      },
+    }
+  );
+  // 大小写不敏感去重，后者覆盖前者
+  assert.deepEqual(toPlain(llm.parseCustomHeaders("X-Test: 1\nx-test: 2")), { ok: true, headers: { "x-test": "2" } });
+  // 对象输入
+  assert.deepEqual(toPlain(llm.parseCustomHeaders({ "X-A": "1" })), { ok: true, headers: { "X-A": "1" } });
+  // 非法输入
+  assert.match(llm.parseCustomHeaders("NoColonHere").error, /第 1 行格式应为 Key: Value/);
+  assert.match(llm.parseCustomHeaders("X-Ok: 1\n: empty-name").error, /第 2 行格式/);
+  assert.match(llm.parseCustomHeaders("Bad Header: x").error, /第 1 行的名称不合法/);
+  assert.match(llm.parseCustomHeaders("X-Empty:").error, /第 1 行缺少值/);
+  assert.match(llm.parseCustomHeaders("Host: evil.test").error, /不支持设置请求头 Host/);
+  assert.match(llm.parseCustomHeaders("Cookie: a=b").error, /不支持设置请求头 Cookie/);
+  assert.match(llm.parseCustomHeaders("X-Long: " + "a".repeat(2001)).error, /过长/);
+  const many = Array.from({ length: 31 }, (_, i) => `X-H${i}: v`).join("\n");
+  assert.match(llm.parseCustomHeaders(many).error, /最多 30 个/);
+  assert.equal(llm.parseCustomHeaders(123).ok, false);
 });
 
 test("resolveChatCompletionsUrl 支持基础地址与完整地址", () => {
@@ -82,6 +124,50 @@ test("buildChatRequest 构造请求头与请求体，API Key 可留空", () => {
 
   assert.throws(() => llm.buildChatRequest({ enabled: true, endpoint: "", model: "m" }, "x"), /接口地址/);
   assert.throws(() => llm.buildChatRequest({ enabled: true, endpoint: "https://x.test/v1", model: "" }, "x"), /模型/);
+});
+
+test("buildChatRequest 合并自定义请求头：覆盖同名默认头，未指定时保留默认值", () => {
+  const request = llm.buildChatRequest(
+    {
+      enabled: true,
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      apiKey: "sk-default",
+      headers: "X-Custom-Header: abc\napi-key: azure-secret\nAuthorization: Custom token\nHTTP-Referer: https://example.com",
+    },
+    "Deployments"
+  );
+  assert.equal(request.headers["Content-Type"], "application/json");
+  assert.equal(request.headers["X-Custom-Header"], "abc");
+  assert.equal(request.headers["api-key"], "azure-secret");
+  assert.equal(request.headers["HTTP-Referer"], "https://example.com");
+  // 自定义 Authorization 覆盖 API Key 生成的默认 Bearer
+  assert.equal(request.headers.Authorization, "Custom token");
+  const authorizationKeys = Object.keys(request.headers).filter((key) => key.toLowerCase() === "authorization");
+  assert.equal(authorizationKeys.length, 1);
+
+  // 自定义 content-type 时不再追加默认的 Content-Type
+  const customContentType = llm.buildChatRequest(
+    { enabled: true, endpoint: "https://x.test/v1", model: "m", apiKey: "", headers: "content-type: application/json; charset=utf-8" },
+    "Deployments"
+  );
+  const contentTypeKeys = Object.keys(customContentType.headers).filter((key) => key.toLowerCase() === "content-type");
+  assert.deepEqual(contentTypeKeys, ["content-type"]);
+  assert.equal(customContentType.headers["content-type"], "application/json; charset=utf-8");
+
+  // 只有自定义头、没有 API Key 时也不自动添加 Authorization
+  const customOnly = llm.buildChatRequest(
+    { enabled: true, endpoint: "https://x.test/v1", model: "m", apiKey: "", headers: "api-key: k" },
+    "Deployments"
+  );
+  assert.equal("Authorization" in customOnly.headers, false);
+  assert.equal(customOnly.headers["api-key"], "k");
+
+  // 非法的自定义请求头会阻止请求构造
+  assert.throws(
+    () => llm.buildChatRequest({ enabled: true, endpoint: "https://x.test/v1", model: "m", headers: "InvalidHeaderLine" }, "x"),
+    /自定义请求头第 1 行/
+  );
 });
 
 test("parseSuggestionContent 解析 JSON、代码块包裹与 null", () => {

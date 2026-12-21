@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GithubCN 个人词库</title>
+    <title>GithubCN 设置</title>
     <script src="js/core.js" defer></script>
     <script src="js/llm.js" defer></script>
     <script src="js/options.js" defer></script>
@@ -12,17 +12,12 @@
   <body>
     <main class="page">
       <header class="page-header">
-        <h1>GithubCN 个人词库</h1>
-        <p class="muted">
-          在 GitHub 页面选中英文后点击绿色的「译」按钮，即可填写并保存个人译文。个人词条保存在本机浏览器中，并优先于内置词条生效。
-        </p>
+        <h1>GithubCN 设置</h1>
       </header>
 
       <section class="card">
-        <h2>LLM 建议（可选，默认关闭）</h2>
-        <p class="muted">
-          启用后，翻译小窗会多一个「LLM 建议」按钮：点击时把选中的英文发送到你配置的接口生成中文译文草稿，填入输入框后需要你确认才会保存为个人词条。不会自动翻译或上传其他页面内容。
-        </p>
+        <h2>LLM 建议</h2>
+        <p class="hint">默认关闭。仅点击按钮时联网；API Key 仅保存在本机；测试连接会发送一次 Issues 请求。</p>
         <form id="llm-form" class="llm-form" autocomplete="off">
           <label class="checkbox-row">
             <input id="llm-enabled" type="checkbox" />
@@ -39,42 +34,41 @@
             </label>
           </div>
           <label class="field field-wide">
-            <span>API Key（仅保存在本机浏览器；本地 Ollama 等无需鉴权的接口可留空）</span>
+            <span>API Key（本地模型可留空）</span>
             <input id="llm-api-key" type="password" placeholder="sk-..." autocomplete="new-password" spellcheck="false" />
+          </label>
+          <label class="field field-wide">
+            <span>自定义请求头（可选，每行一个 Key: Value，会覆盖同名默认请求头）</span>
+            <textarea id="llm-headers" rows="2" spellcheck="false" placeholder="X-Custom-Header: value"></textarea>
           </label>
           <div class="io-row">
             <button id="llm-save" type="submit" class="btn btn-primary">保存设置</button>
             <button id="llm-test" type="button" class="btn">测试连接</button>
-            <button id="llm-clear-cache" type="button" class="btn">清除翻译缓存（<span id="llm-cache-count">0</span>）</button>
+            <button id="llm-clear-cache" type="button" class="btn">清除缓存（<span id="llm-cache-count">0</span>）</button>
           </div>
         </form>
         <p id="llm-status" class="status" role="status" aria-live="polite"></p>
-        <p class="muted small">
-          保存并启用时浏览器会请求访问该接口域名（例如 <code>https://api.openai.com/*</code>）的权限；不启用则不会发起任何网络请求。接口地址可填到 <code>/v1</code>，也可填完整的 <code>/chat/completions</code> 地址。测试连接会发送一次短文本（Issues）请求，可能产生少量费用。
-        </p>
       </section>
 
       <section class="card">
-        <h2>添加 / 修改词条</h2>
+        <h2>个人词库</h2>
         <form id="add-form" class="add-form" autocomplete="off">
           <label class="field">
             <span>英文原文</span>
-            <input id="add-key" type="text" placeholder="例如：Actions" spellcheck="false" />
+            <input id="add-key" type="text" placeholder="Actions" spellcheck="false" />
           </label>
           <label class="field">
             <span>中文译文</span>
-            <input id="add-value" type="text" placeholder="例如：操作" spellcheck="false" />
+            <input id="add-value" type="text" placeholder="操作" spellcheck="false" />
           </label>
           <button type="submit" class="btn btn-primary">保存词条</button>
         </form>
         <p id="add-status" class="status" role="status" aria-live="polite"></p>
-      </section>
 
-      <section class="card">
         <div class="section-head">
           <h2>我的词条 <span id="count" class="badge">0</span></h2>
         </div>
-        <p id="empty" class="muted">还没有个人词条。可以在 GitHub 页面选中文本添加，或在下方导入。</p>
+        <p id="empty" class="muted">暂无个人词条</p>
         <div class="table-wrap">
           <table id="list-table" hidden>
             <thead>
@@ -92,16 +86,13 @@
       <section class="card">
         <h2>导入 / 导出</h2>
         <div class="io-row">
-          <button id="copy-snippet" type="button" class="btn">复制为 PR 词条代码</button>
+          <button id="copy-snippet" type="button" class="btn">复制词条代码</button>
           <button id="copy-json" type="button" class="btn">复制 JSON</button>
           <button id="download-json" type="button" class="btn">下载 JSON</button>
         </div>
-        <p class="muted small">
-          词条代码可直接粘贴到 <code>src/js/translations.js</code> 的 <code>allData</code> 中提交 PR。
-        </p>
         <label class="field field-wide">
-          <span>导入文本（粘贴上面的 JSON 或 <code>[`原文`, `译文`],</code> 形式的代码行，重复原文会被覆盖）</span>
-          <textarea id="import-text" rows="5" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
+          <span>导入（粘贴 JSON 或词条代码，重复原文会被覆盖）</span>
+          <textarea id="import-text" rows="4" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
         </label>
         <div class="io-row">
           <button id="import-merge" type="button" class="btn btn-primary">合并导入</button>

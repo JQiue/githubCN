@@ -164,6 +164,40 @@ test("LLM 建议：API Key 留空时不发送 Authorization（本地模型）", 
   assert.equal("Authorization" in env.fetchCalls[0].init.headers, false);
 });
 
+test("LLM 建议：自定义请求头随请求发送（如 Azure api-key / OpenRouter 额外头）", async () => {
+  const env = loadBackground({
+    settings: {
+      enabled: true,
+      endpoint: "https://example.openai.azure.com/openai/v1",
+      model: "gpt-4o-mini",
+      apiKey: "",
+      headers: "api-key: azure-secret\nX-Title: GithubCN\nHTTP-Referer: https://github.com",
+    },
+    fetchImpl: async () => jsonResponse(200, { choices: [{ message: { content: '{"translated":"部署"}' } }] }),
+  });
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  assert.equal(result.ok, true);
+  const sent = env.fetchCalls[0];
+  assert.equal(sent.init.headers["api-key"], "azure-secret");
+  assert.equal(sent.init.headers["X-Title"], "GithubCN");
+  assert.equal(sent.init.headers["HTTP-Referer"], "https://github.com");
+  assert.equal(sent.init.headers["Content-Type"], "application/json");
+  assert.equal("Authorization" in sent.init.headers, false);
+});
+
+test("LLM 建议：持久化的自定义请求头不合法时返回明确错误且不发请求", async () => {
+  const env = loadBackground({
+    settings: { ...ENABLED_SETTINGS, headers: "BrokenHeader" },
+    fetchImpl: async () => {
+      throw new Error("should not fetch");
+    },
+  });
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /自定义请求头第 1 行/);
+  assert.equal(env.fetchCalls.length, 0);
+});
+
 test("LLM 建议：未授权接口域名时给出明确提示且不发请求", async () => {
   const env = loadBackground({
     settings: ENABLED_SETTINGS,
