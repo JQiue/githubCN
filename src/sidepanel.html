@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GithubCN 个人词库</title>
+    <script src="js/core.js" defer></script>
+    <script src="js/sidepanel.js" defer></script>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="panel-header">
+        <h1>个人词库</h1>
+        <div class="header-actions">
+          <span id="count" class="badge">0</span>
+          <button id="open-settings" class="link-btn" type="button">设置</button>
+        </div>
+      </header>
+
+      <section class="section">
+        <form id="add-form" class="add-form" autocomplete="off">
+          <label class="field">
+            <span>英文原文</span>
+            <input id="add-key" type="text" placeholder="Actions" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>中文译文</span>
+            <input id="add-value" type="text" placeholder="操作" spellcheck="false" />
+          </label>
+          <button type="submit" class="btn btn-primary">保存词条</button>
+        </form>
+        <p id="add-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="section">
+        <p id="empty" class="muted">暂无个人词条</p>
+        <ul id="list" class="entry-list"></ul>
+      </section>
+
+      <section class="section">
+        <h2>导入 / 导出</h2>
+        <div class="actions">
+          <button id="copy-snippet" type="button" class="btn">复制词条代码</button>
+          <button id="copy-json" type="button" class="btn">复制 JSON</button>
+          <button id="download-json" type="button" class="btn">下载 JSON</button>
+        </div>
+        <label class="field field-wide">
+          <span>导入（JSON 或词条代码）</span>
+          <textarea id="import-text" rows="3" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
+        </label>
+        <div class="actions">
+          <button id="import-merge" type="button" class="btn btn-primary">合并导入</button>
+          <button id="import-replace" type="button" class="btn btn-danger">替换全部</button>
+        </div>
+        <p id="io-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+  </body>
+</html>

@@ -10,7 +10,18 @@
     "48": "img/icon-48.png",
     "128": "img/icon-128.png"
   },
-  "permissions": ["storage"],
+  "action": {
+    "default_title": "GithubCN 个人词库",
+    "default_icon": {
+      "16": "img/icon-16.png",
+      "48": "img/icon-48.png",
+      "128": "img/icon-128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "permissions": ["storage", "sidePanel"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "options_ui": {
     "page": "options.html",

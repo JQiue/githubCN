@@ -424,7 +424,7 @@
     llmBtn.addEventListener("click", handleLlmSuggest);
     deleteBtn.addEventListener("click", handleDelete);
     openOptionsBtn.addEventListener("click", () => {
-      if (typeof options.openOptions === "function") options.openOptions();
+      if (typeof options.openDictionary === "function") options.openDictionary();
       closePanel();
     });
 

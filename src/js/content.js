@@ -304,9 +304,9 @@
       saveEntry: saveUserEntry,
       deleteEntry: deleteUserEntry,
       getLlmSuggestion,
-      openOptions: () => {
+      openDictionary: () => {
         try {
-          globalThis.chrome.runtime.sendMessage({ type: "githubcn:open-options" });
+          globalThis.chrome.runtime.sendMessage({ type: "githubcn:open-panel" });
         } catch {
           // 忽略
         }

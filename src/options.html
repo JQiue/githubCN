@@ -13,6 +13,7 @@
     <main class="page">
       <header class="page-header">
         <h1>GithubCN 设置</h1>
+        <p class="hint">个人词库：点击扩展图标在侧边栏管理。</p>
       </header>
 
       <section class="card">
@@ -48,57 +49,6 @@
           </div>
         </form>
         <p id="llm-status" class="status" role="status" aria-live="polite"></p>
-      </section>
-
-      <section class="card">
-        <h2>个人词库</h2>
-        <form id="add-form" class="add-form" autocomplete="off">
-          <label class="field">
-            <span>英文原文</span>
-            <input id="add-key" type="text" placeholder="Actions" spellcheck="false" />
-          </label>
-          <label class="field">
-            <span>中文译文</span>
-            <input id="add-value" type="text" placeholder="操作" spellcheck="false" />
-          </label>
-          <button type="submit" class="btn btn-primary">保存词条</button>
-        </form>
-        <p id="add-status" class="status" role="status" aria-live="polite"></p>
-
-        <div class="section-head">
-          <h2>我的词条 <span id="count" class="badge">0</span></h2>
-        </div>
-        <p id="empty" class="muted">暂无个人词条</p>
-        <div class="table-wrap">
-          <table id="list-table" hidden>
-            <thead>
-              <tr>
-                <th>英文原文</th>
-                <th>中文译文</th>
-                <th class="col-action">操作</th>
-              </tr>
-            </thead>
-            <tbody id="list-body"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>导入 / 导出</h2>
-        <div class="io-row">
-          <button id="copy-snippet" type="button" class="btn">复制词条代码</button>
-          <button id="copy-json" type="button" class="btn">复制 JSON</button>
-          <button id="download-json" type="button" class="btn">下载 JSON</button>
-        </div>
-        <label class="field field-wide">
-          <span>导入（粘贴 JSON 或词条代码，重复原文会被覆盖）</span>
-          <textarea id="import-text" rows="4" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
-        </label>
-        <div class="io-row">
-          <button id="import-merge" type="button" class="btn btn-primary">合并导入</button>
-          <button id="import-replace" type="button" class="btn btn-danger">替换全部</button>
-        </div>
-        <p id="io-status" class="status" role="status" aria-live="polite"></p>
       </section>
     </main>
   </body>

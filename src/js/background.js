@@ -1,5 +1,15 @@
 importScripts("core.js", "llm.js");
 
+// 点击工具栏的扩展图标时，从浏览器右侧打开个人词库侧边栏
+try {
+  if (chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === "function") {
+    const behavior = chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+    if (behavior && typeof behavior.catch === "function") behavior.catch(() => {});
+  }
+} catch {
+  // 旧版浏览器不支持 sidePanel 时忽略
+}
+
 const { normalizeKey } = globalThis.GithubCN;
 const {
   normalizeSettings,
@@ -165,13 +175,18 @@ async function handleTest() {
   return { ok: true, translation: result.translation };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return;
 
   if (message.type === "githubcn:open-options") {
     chrome.runtime.openOptionsPage();
     sendResponse({ ok: true });
     return;
+  }
+
+  if (message.type === "githubcn:open-panel") {
+    openDictionaryPanel(sender, sendResponse);
+    return true;
   }
 
   if (message.type === "githubcn:llm-suggest") {
@@ -188,3 +203,32 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 });
+
+function openDictionaryPanel(sender, sendResponse) {
+  const windowId =
+    sender && sender.tab && typeof sender.tab.windowId === "number" ? sender.tab.windowId : null;
+
+  const openInTab = () => {
+    try {
+      chrome.tabs.create({ url: chrome.runtime.getURL("sidepanel.html") });
+      sendResponse({ ok: true, fallback: "tab" });
+    } catch (error) {
+      sendResponse({ ok: false, error: `无法打开个人词库：${error && error.message ? error.message : "未知错误"}` });
+    }
+  };
+
+  if (chrome.sidePanel && typeof chrome.sidePanel.open === "function" && windowId !== null) {
+    try {
+      const result = chrome.sidePanel.open({ windowId });
+      if (result && typeof result.then === "function") {
+        result.then(() => sendResponse({ ok: true })).catch(() => openInTab());
+      } else {
+        sendResponse({ ok: true });
+      }
+      return;
+    } catch {
+      // 无法打开侧边栏时退化为新标签页
+    }
+  }
+  openInTab();
+}

@@ -25,11 +25,20 @@ function jsonResponse(status, payload) {
   };
 }
 
-function loadBackground({ settings, cache, fetchImpl, permissions = {}, extraStorage = {} } = {}) {
+function loadBackground({
+  settings,
+  cache,
+  fetchImpl,
+  permissions = {},
+  extraStorage = {},
+  sidePanelOpen = () => Promise.resolve(),
+} = {}) {
   const data = { ...extraStorage };
   if (settings !== undefined) data.llmSettings = settings;
   if (cache !== undefined) data.llmCache = cache;
   const fetchCalls = [];
+  const sidePanelState = { behavior: null, openCalls: [] };
+  const tabsCreated = [];
   let messageListener = null;
   let optionsOpened = 0;
 
@@ -56,6 +65,21 @@ function loadBackground({ settings, cache, fetchImpl, permissions = {}, extraSto
         callback(permissions[origin] !== false);
       },
     },
+    sidePanel: {
+      setPanelBehavior(behavior) {
+        sidePanelState.behavior = behavior;
+        return Promise.resolve();
+      },
+      open(options) {
+        sidePanelState.openCalls.push(options);
+        return sidePanelOpen(options);
+      },
+    },
+    tabs: {
+      create(options) {
+        tabsCreated.push(options);
+      },
+    },
     runtime: {
       onMessage: {
         addListener(listener) {
@@ -64,6 +88,9 @@ function loadBackground({ settings, cache, fetchImpl, permissions = {}, extraSto
       },
       openOptionsPage() {
         optionsOpened++;
+      },
+      getURL(path) {
+        return `chrome-extension://test-extension/${path}`;
       },
     },
   };
@@ -90,12 +117,9 @@ function loadBackground({ settings, cache, fetchImpl, permissions = {}, extraSto
   const filePath = path.join(root, "src/js/background.js");
   vm.runInContext(fs.readFileSync(filePath, "utf8"), context, { filename: filePath });
 
-  function send(message) {
+  function send(message, sender = {}) {
     return new Promise((resolve) => {
-      const keptOpen = messageListener(message, {}, resolve);
-      if (keptOpen !== true) {
-        // 同步响应已通过 resolve 返回
-      }
+      messageListener(message, sender, resolve);
     });
   }
 
@@ -103,6 +127,8 @@ function loadBackground({ settings, cache, fetchImpl, permissions = {}, extraSto
     send,
     fetchCalls,
     data,
+    sidePanelState,
+    tabsCreated,
     getOptionsOpened: () => optionsOpened,
   };
 }
@@ -286,4 +312,31 @@ test("LLM 测试连接与打开选项页消息", async () => {
   const disabledResult = await disabled.send({ type: "githubcn:llm-test" });
   assert.equal(disabledResult.ok, false);
   assert.match(disabledResult.error, /请先勾选/);
+});
+
+test("扩展图标点击配置为打开侧边栏；管理词库消息打开侧边栏并在失败时回退到标签页", async () => {
+  const env = loadBackground({ settings: { ...ENABLED_SETTINGS, enabled: false } });
+  assert.deepEqual(toPlain(env.sidePanelState.behavior), { openPanelOnActionClick: true });
+
+  const opened = await env.send({ type: "githubcn:open-panel" }, { tab: { windowId: 7 } });
+  assert.deepEqual(toPlain(opened), { ok: true });
+  assert.deepEqual(toPlain(env.sidePanelState.openCalls), [{ windowId: 7 }]);
+  assert.equal(env.tabsCreated.length, 0);
+
+  // 缺少 windowId 时退化为新标签页打开 sidepanel.html
+  const noTab = await env.send({ type: "githubcn:open-panel" }, {});
+  assert.equal(noTab.ok, true);
+  assert.equal(noTab.fallback, "tab");
+  assert.equal(env.tabsCreated[0].url, "chrome-extension://test-extension/sidepanel.html");
+
+  // sidePanel.open 被拒绝（如缺少用户手势）时同样回退到新标签页
+  const failing = loadBackground({
+    settings: { ...ENABLED_SETTINGS, enabled: false },
+    sidePanelOpen: () => Promise.reject(new Error("sidePanel.open() may only be called in response to a user gesture")),
+  });
+  const fallback = await failing.send({ type: "githubcn:open-panel" }, { tab: { windowId: 9 } });
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.fallback, "tab");
+  assert.equal(failing.tabsCreated.length, 1);
+  assert.equal(failing.tabsCreated[0].url, "chrome-extension://test-extension/sidepanel.html");
 });

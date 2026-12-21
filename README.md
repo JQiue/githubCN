@@ -18,19 +18,19 @@ Google Chrome|下载源代码，在扩展管理页开启开发者模式后，将
 1. 在未翻译的英文上拖选文字，选区下方会出现绿色的「译」按钮；
 2. 点击「译」打开小窗，填写中文译文并保存（`Enter` 保存，`Esc` 取消）；
 3. 译文保存在本机 `chrome.storage.local`，立即对当前页面所有相同文本生效，并优先于内置词条；
-4. 点击小窗里的「管理词库」或扩展的「选项」页，可以修改、删除个人词条，导入 / 导出 JSON 或词条代码，也可以一键复制为可提交 PR 的词条代码。
+4. 点击浏览器工具栏的扩展图标（或小窗里的「管理词库」），会从浏览器右侧打开**个人词库侧边栏**，可以添加、编辑、删除词条，导入 / 导出 JSON 或词条代码，也可以一键复制为可提交 PR 的词条代码。
 
 > 注意：个人词条只保存在当前浏览器中，不会上传到任何服务器。手动入口只对选区中的英文文本出现；已经翻译成中文的界面不会重复提示。
 
 ## LLM 建议（可选，默认关闭）
 
-2.0.0 新增：在「选项页 → LLM 建议」中配置一个 OpenAI 兼容接口后，翻译小窗会多出「LLM 建议」按钮：
+2.0.0 新增：在扩展的「设置」页（LLM 建议）中配置一个 OpenAI 兼容接口后，翻译小窗会多出「LLM 建议」按钮：
 
 1. 勾选「启用 LLM 建议」，填写接口地址、模型名称和 API Key（本地 Ollama 等无需鉴权的接口可留空 API Key），保存设置；
 2. 保存并启用时，浏览器会弹出权限确认，只申请访问该接口域名（例如 `https://api.openai.com/*`）的权限；不启用则不会发起任何网络请求；
 3. 在 GitHub 页面选中英文 → 点击「译」→ 点击「LLM 建议」，扩展后台会把**选中的这一段文本**发送给你配置的接口并生成译文草稿，填入输入框；
 4. 草稿**不会自动保存**，需要你确认后点击「保存」，才会写入个人词库；
-5. 相同接口地址 + 模型 + 原文的结果会缓存在本机（最多 500 条），重复使用不再发起请求；可在选项页清除缓存；
+5. 相同接口地址 + 模型 + 原文的结果会缓存在本机（最多 500 条），重复使用不再发起请求；可在设置页清除缓存；
 6. 「测试连接」会发送一次短文本（`Issues`）请求，可能产生少量费用；
 7. 可选的「自定义请求头」按每行一个 `Key: Value` 填写，会覆盖同名默认请求头（例如 `api-key: xxx`、`HTTP-Referer: ...`、`X-Title: ...`，也可自定义 `Authorization` 覆盖默认的 Bearer 头）。
 
@@ -79,8 +79,9 @@ pnpm run publish -- --zip-only   # 只生成 dist.zip，不提交
 - `src/js/content.js`：内容脚本，负责遍历页面文本与常用属性（placeholder、aria-label、title、data-label 等），通过 `MutationObserver` 和 Turbo 事件持续翻译动态内容，并合并 `chrome.storage.local` 中的个人词库；
 - `src/js/translator-ui.js`：选中文本后的「译」按钮与手动翻译小窗（Shadow DOM 隔离样式，内含「LLM 建议」按钮）；
 - `src/js/llm.js`：LLM 相关纯逻辑（配置规范化、提示词、请求构造、响应解析校验、缓存）；
-- `src/js/background.js`：Service Worker，负责打开选项页、转发 LLM 请求与管理缓存；
-- `options.html` / `src/js/options.js` / `src/options.css`：个人词库与 LLM 设置管理页；
+- `src/js/background.js`：Service Worker，负责点击扩展图标打开侧边栏、转发 LLM 请求与管理缓存；
+- `options.html` / `src/js/options.js` / `src/options.css`：扩展设置页（LLM 建议设置）；
+- `sidepanel.html` / `src/js/sidepanel.js` / `src/sidepanel.css`：个人词库侧边栏（点击扩展图标从浏览器右侧打开）；
 - `scripts/check-translations.mjs`：词条检查脚本；
 - `test/`：Node 单元测试、内容脚本假 DOM 测试与后台 Service Worker 测试；
 - `app.js`：打包并发布到 Edge 应用商店；
@@ -89,6 +90,7 @@ pnpm run publish -- --zip-only   # 只生成 dist.zip，不提交
 ### 权限说明
 
 - `storage`：保存和读取本机的个人词库、LLM 设置与翻译缓存；
+- `sidePanel`：点击扩展图标时在浏览器右侧打开个人词库侧边栏；
 - `optional_host_permissions`（`https://*/*`、`http://*/*`）：仅在用户启用 LLM 建议并保存设置时，按所填接口域名逐一申请；不启用则不申请、不联网；
 - 内容脚本只注入 `https://github.com/*`。
 
