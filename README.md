@@ -18,15 +18,44 @@ GitHub 界面中文汉化浏览器扩展。
 | Edge | [Edge 应用商店](https://microsoftedge.microsoft.com/addons/detail/githubcn/onlodfoebaobhmlhgcbddjngjbkdbfaj) |
 | Chrome | 下载源码，在扩展管理页开启开发者模式，加载 `src/` 目录 |
 
+## 补充翻译词条
+
+所有内置词条都在 `src/js/translations.js` 的 `allData` 中：
+
+```js
+const allData = [
+  [`English`, `英文`],
+];
+```
+
+### 通过扩展生成 PR 词条（推荐）
+
+1. 在 GitHub 页面选中未翻译的英文，点击悬浮的扩展图标，填写译文并保存；也可以点「LLM 建议」生成草稿，确认后再保存；
+2. 点击扩展图标（或小窗里的「管理词库」）打开右侧个人词库侧边栏；
+3. 点击 **复制词条代码**，会得到可直接粘贴到 `allData` 的词条行，例如：
+
+   ```js
+   [`Deployments`, `部署项`],
+   ```
+
+4. Fork 本项目，把复制的词条粘贴到 `src/js/translations.js` 的 `allData` 数组末尾（如果原文已存在则替换原条目）；
+5. 本地运行 `pnpm install`、`pnpm check`、`pnpm test`，确认通过后提交 PR。
+
+侧边栏还支持导出 JSON、导入合并 / 替换个人词条，方便备份或批量整理后再提交 PR。
+
+### 词条规则
+
+- 每条是 `[原文, 译文]` 二元组，原文按**整段文本**精确匹配（忽略首尾空白，连续空白视为一个空格），不做子串替换；
+- 原文至少 3 个字符，不要添加单个字母或过短的单词；
+- 原文不要带首尾空格，译文不要带首尾空格，原文不能重复；
+- 不要翻译 README、评论、代码等用户内容（脚本已自动跳过 `.markdown-body`、`pre`、`code` 等区域）。
+
 ## 开发
 
 需要 Node.js 20+：
 
 ```bash
-pnpm check                      # 检查词条
-pnpm test                       # 运行测试
-pnpm run publish -- --zip-only  # 仅打包 dist.zip
+pnpm install
+pnpm check   # 检查词条
+pnpm test    # 运行测试
 ```
-
-- 补充内置词条：[docs/TRANSLATIONS.md](docs/TRANSLATIONS.md)
-- 发布到 Edge 应用商店：[docs/PUBLISH.md](docs/PUBLISH.md)
