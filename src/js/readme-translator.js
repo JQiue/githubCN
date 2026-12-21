@@ -1,5 +1,6 @@
-// GitHubCN README 按需翻译：在仓库首页 README 区域添加按钮，点击后通过 LLM 翻译正文，
-// 保留行内代码/链接/强调等结构，支持一键切换原文/译文，并按段落缓存。
+// GitHubCN 内容按需翻译：在 README / Issue / Pull Request 页面添加跟随内容的悬浮按钮，
+// 点击后通过 LLM 翻译正文（含评论、标题），保留行内代码/链接/强调等结构，
+// 支持一键切换原文/译文，并按段落缓存。
 (function () {
   const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, td, th, summary, figcaption";
   const ATOMIC_TAGS = new Set(["code", "kbd", "img", "br", "svg", "input", "button", "hr"]);
@@ -12,6 +13,7 @@
   let llmEnabled = false;
   let active = null;
   let scanTimer = null;
+  let positionFrame = null;
 
   function loadLlmEnabled() {
     const storage = globalThis.chrome && globalThis.chrome.storage ? globalThis.chrome.storage : null;
@@ -48,6 +50,44 @@
     if (/^\/[^/]+\/[^/]+\/?$/.test(location.pathname)) {
       const article = document.querySelector("article.markdown-body");
       if (article && !article.closest(".comment-body")) return article;
+    }
+    return null;
+  }
+
+  function detectContext() {
+    const path = location.pathname;
+    if (/^\/[^/]+\/[^/]+\/issues\/\d+(\/|$)/.test(path)) {
+      return { mode: "issue", baseLabel: "翻译 Issue" };
+    }
+    if (/^\/[^/]+\/[^/]+\/pull\/\d+(\/|$)/.test(path)) {
+      return { mode: "pull", baseLabel: "翻译 Pull Request" };
+    }
+    const readme = findReadmeContainer();
+    if (readme) return { mode: "readme", baseLabel: "翻译 README", container: readme };
+    return null;
+  }
+
+  function isVisible(element) {
+    if (!element || !element.isConnected) return false;
+    if (typeof element.getClientRects === "function" && element.getClientRects().length === 0) return false;
+    return true;
+  }
+
+  function getMarkdownContainers() {
+    return Array.from(document.querySelectorAll(".markdown-body")).filter((element) => {
+      if (!isVisible(element)) return false;
+      if (element.parentElement && element.parentElement.closest(".markdown-body")) return false;
+      if (element.closest("pre, code")) return false;
+      return true;
+    });
+  }
+
+  function findIssueTitle() {
+    const candidates = document.querySelectorAll("bdi.js-issue-title, .js-issue-title, .markdown-title");
+    for (const element of candidates) {
+      if (element.closest(".markdown-body")) continue;
+      if (!isVisible(element)) continue;
+      return element;
     }
     return null;
   }
@@ -97,24 +137,48 @@
     return { text: normalized, tokens };
   }
 
-  function collectEntries(container) {
-    const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
+  function collectEntries(containers, startId = 0) {
+    let nextId = startId;
     const entries = [];
-    let id = 0;
 
-    for (const block of blocks) {
-      if (block.closest("pre, code, .anchor, svg, [hidden]")) continue;
-      if (block.querySelector(BLOCK_SELECTOR)) continue;
+    for (const container of containers) {
+      if (!isVisible(container)) continue;
+      const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
+      for (const block of blocks) {
+        if (block.closest("pre, code, .anchor, svg, [hidden]")) continue;
+        if (block.querySelector(BLOCK_SELECTOR)) continue;
 
-      const serialized = serializeBlock(block);
-      if (!serialized) continue;
-      const { text, tokens } = serialized;
-      if (text.length > MAX_BLOCK_CHARS) continue;
-      if (!/[A-Za-z]/.test(text.replace(/⟦\/?\d+⟧/g, ""))) continue;
+        const serialized = serializeBlock(block);
+        if (!serialized) continue;
+        const { text, tokens } = serialized;
+        if (text.length > MAX_BLOCK_CHARS) continue;
+        if (!/[A-Za-z]/.test(text.replace(/⟦\/?\d+⟧/g, ""))) continue;
 
-      entries.push({ id: String(id++), block, text, tokens });
+        entries.push({ id: String(nextId++), block, text, tokens });
+      }
     }
     return entries;
+  }
+
+  function collectActiveEntries() {
+    if (!active) return [];
+    if (active.mode === "readme") {
+      return collectEntries([active.container], 0);
+    }
+
+    const entries = [];
+    const title = findIssueTitle();
+    if (title) {
+      const serialized = serializeBlock(title);
+      if (
+        serialized &&
+        serialized.text.length <= MAX_BLOCK_CHARS &&
+        /[A-Za-z]/.test(serialized.text.replace(/⟦\/?\d+⟧/g, ""))
+      ) {
+        entries.push({ id: "0", block: title, text: serialized.text, tokens: serialized.tokens });
+      }
+    }
+    return entries.concat(collectEntries(getMarkdownContainers(), entries.length));
   }
 
   function rebuildBlock(translatedText, tokens) {
@@ -183,10 +247,10 @@
             return;
           }
           if (response.ok) resolve(response.translations || {});
-          else reject(new Error(response.error || "README 翻译失败"));
+          else reject(new Error(response.error || "内容翻译失败"));
         });
       } catch (error) {
-        reject(new Error(`README 翻译失败：${error && error.message ? error.message : "未知错误"}`));
+        reject(new Error(`内容翻译失败：${error && error.message ? error.message : "未知错误"}`));
       }
     });
   }
@@ -203,7 +267,7 @@
 
   function updateToolbar() {
     if (!active) return;
-    const { state, button, label, dock } = active;
+    const { state, button, label, dock, baseLabel } = active;
     if (state === "translating") {
       label.textContent = "翻译中…";
       button.disabled = true;
@@ -211,28 +275,39 @@
       button.disabled = false;
       if (state === "translated") label.textContent = "显示原文";
       else if (state === "original-shown") label.textContent = "显示译文";
-      else label.textContent = "翻译 README";
+      else label.textContent = baseLabel;
     }
     dock.hidden = !llmEnabled && state === "original";
     positionDock();
   }
 
-  let positionFrame = null;
+  function getActiveRect() {
+    if (!active) return null;
+    if (active.mode === "readme") {
+      if (!isVisible(active.container)) return null;
+      return active.container.getBoundingClientRect();
+    }
 
-  function schedulePositionDock() {
-    if (positionFrame !== null) return;
-    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (callback) => setTimeout(callback, 16);
-    positionFrame = raf(() => {
-      positionFrame = null;
-      positionDock();
-    });
+    const rects = [];
+    const title = findIssueTitle();
+    if (title) rects.push(title.getBoundingClientRect());
+    for (const container of getMarkdownContainers()) {
+      rects.push(container.getBoundingClientRect());
+    }
+    if (rects.length === 0) return null;
+
+    const top = Math.min(...rects.map((rect) => rect.top));
+    const bottom = Math.max(...rects.map((rect) => rect.bottom));
+    const right = Math.max(...rects.map((rect) => rect.right));
+    const left = Math.min(...rects.map((rect) => rect.left));
+    return { top, bottom, right, left };
   }
 
   function positionDock() {
     if (!active || !active.dock || !active.dock.isConnected) return;
     if (active.dock.hidden) return;
 
-    const rect = active.container.getBoundingClientRect();
+    const rect = getActiveRect();
     const viewportWidth = window.innerWidth || 1024;
     const viewportHeight = window.innerHeight || 768;
     const dockRect = active.dock.getBoundingClientRect();
@@ -241,19 +316,19 @@
     const margin = 12;
     const minTop = 72;
 
-    // 跟随 README：README 不在视口内时隐藏；滚动阅读时贴在 README 可见范围内，随 README 底部离开
-    if (rect.bottom <= minTop || rect.top >= viewportHeight) {
+    if (!rect || rect.bottom <= minTop || rect.top >= viewportHeight) {
       active.dock.style.visibility = "hidden";
       return;
     }
     active.dock.style.visibility = "visible";
 
-    // 优先放在 README 正文右侧；屏幕不够宽时贴右边浮层显示，不插入正文 DOM
+    // 优先放在正文右侧；屏幕不够宽时贴右边浮层显示，不插入正文 DOM
     let left = rect.right + 16;
     if (left + width + margin > viewportWidth) {
       left = Math.max(margin, viewportWidth - width - margin);
     }
 
+    // 跟随内容：在内容可见范围内贴顶/贴底，内容离开视口时隐藏
     let top = rect.top + 16;
     if (top < minTop) top = minTop;
     const maxTop = rect.bottom - height - 12;
@@ -262,6 +337,15 @@
 
     active.dock.style.left = `${Math.round(left)}px`;
     active.dock.style.top = `${Math.round(top)}px`;
+  }
+
+  function schedulePositionDock() {
+    if (positionFrame !== null) return;
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (callback) => setTimeout(callback, 16);
+    positionFrame = raf(() => {
+      positionFrame = null;
+      positionDock();
+    });
   }
 
   function chunkEntries(entries) {
@@ -284,10 +368,10 @@
     return chunks;
   }
 
-  async function translateReadme() {
+  async function translateContent() {
     if (!active || active.state === "translating") return;
-    const container = active.container;
-    const entries = collectEntries(container);
+    const pathAtStart = active.path;
+    const entries = collectActiveEntries();
     if (entries.length === 0) {
       setStatus("没有需要翻译的段落");
       return;
@@ -302,7 +386,7 @@
     let lastError = "";
 
     for (let index = 0; index < chunks.length; index++) {
-      if (!active || active.container !== container) return;
+      if (!active || active.path !== pathAtStart) return;
       const chunk = chunks[index];
       setStatus(`正在翻译 ${doneBlocks}/${entries.length}…`);
 
@@ -333,7 +417,7 @@
       }
     }
 
-    if (!active || active.container !== container) return;
+    if (!active || active.path !== pathAtStart) return;
 
     if (doneBlocks > 0) {
       active.state = "translated";
@@ -350,11 +434,11 @@
     updateToolbar();
   }
 
-  function toggleReadme() {
+  function toggleContent() {
     if (!active || active.state === "translating") return;
 
     if (active.state === "original") {
-      translateReadme();
+      translateContent();
       return;
     }
 
@@ -378,9 +462,9 @@
     }
   }
 
-  function createToolbar(container) {
+  function createDock(context) {
     const dock = document.createElement("div");
-    dock.className = "githubcn-readme-dock";
+    dock.className = "githubcn-content-dock";
     dock.style.cssText =
       "position:fixed;z-index:2147483646;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',sans-serif;font-size:13px;line-height:1.5;";
 
@@ -391,13 +475,13 @@
 
     const button = document.createElement("button");
     button.type = "button";
-    button.title = "GithubCN README 翻译";
+    button.title = "GithubCN 内容翻译";
     button.style.cssText =
       "pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 8px;border:1px solid var(--borderColor-default,#d0d7de);border-radius:999px;background:var(--button-default-bgColor-rest,#ffffff);color:var(--fgColor-default,#1f2328);box-shadow:0 4px 12px rgba(31,35,40,0.18);font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
-    button.addEventListener("click", toggleReadme);
+    button.addEventListener("click", toggleContent);
 
     const label = document.createElement("span");
-    label.textContent = "翻译 README";
+    label.textContent = context.baseLabel;
     if (iconUrl) {
       const icon = document.createElement("img");
       icon.src = iconUrl;
@@ -418,7 +502,10 @@
     document.body.appendChild(dock);
 
     active = {
-      container,
+      path: location.pathname,
+      mode: context.mode,
+      baseLabel: context.baseLabel,
+      container: context.container || null,
       dock,
       button,
       label,
@@ -430,21 +517,37 @@
   }
 
   function scan() {
-    const container = findReadmeContainer();
-    if (!container) return;
-    if (active && active.container === container && active.dock && active.dock.isConnected) {
+    const context = detectContext();
+    if (!context) {
+      if (active && active.dock) active.dock.remove();
+      active = null;
+      return;
+    }
+    const sameTarget =
+      active &&
+      active.path === location.pathname &&
+      active.mode === context.mode &&
+      active.dock &&
+      active.dock.isConnected &&
+      (context.mode !== "readme" ||
+        (active.container === context.container && active.container && active.container.isConnected));
+    if (sameTarget) {
       updateToolbar();
       return;
     }
-    if (active && active.dock && active.dock.isConnected) active.dock.remove();
+    if (active && active.dock) active.dock.remove();
     active = null;
-    createToolbar(container);
+    createDock(context);
   }
 
   function scheduleScan() {
-    if (active && active.dock && active.dock.isConnected && active.container && active.container.isConnected) {
-      return;
-    }
+    const targetAlive =
+      active &&
+      active.dock &&
+      active.dock.isConnected &&
+      active.path === location.pathname &&
+      (active.mode !== "readme" || (active.container && active.container.isConnected));
+    if (targetAlive) return;
     if (scanTimer) clearTimeout(scanTimer);
     scanTimer = setTimeout(() => {
       scanTimer = null;

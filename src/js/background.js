@@ -193,7 +193,7 @@ async function requestReadmeTranslation(settings, blocks) {
     bodyText = await response.text();
   } catch (error) {
     if (error && error.name === "AbortError") {
-      return { ok: false, error: "README 翻译请求超时（60 秒），请减少内容后重试或更换模型" };
+      return { ok: false, error: "内容翻译请求超时（60 秒），请减少内容后重试或更换模型" };
     }
     return { ok: false, error: `无法连接 LLM 接口：${error && error.message ? error.message : "网络错误"}` };
   } finally {
@@ -235,7 +235,7 @@ async function requestReadmeTranslation(settings, blocks) {
 
 async function handleReadmeTranslate(rawBlocks) {
   if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
-    return { ok: false, error: "没有可翻译的 README 内容" };
+    return { ok: false, error: "没有可翻译的内容" };
   }
   if (rawBlocks.length > 20) {
     return { ok: false, error: "单次最多翻译 20 段，请分段重试" };
@@ -249,13 +249,13 @@ async function handleReadmeTranslate(rawBlocks) {
     const text = normalizeKey(raw.text);
     if (!id || !text) continue;
     if (text.length > 4000) {
-      return { ok: false, error: "README 段落过长，无法翻译" };
+      return { ok: false, error: "段落过长，无法翻译" };
     }
     totalChars += text.length;
     blocks.push({ id, text });
   }
   if (blocks.length === 0) {
-    return { ok: false, error: "没有可翻译的 README 内容" };
+    return { ok: false, error: "没有可翻译的内容" };
   }
   if (totalChars > 8000) {
     return { ok: false, error: "单次翻译内容过长，请分段重试" };
@@ -358,7 +358,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "githubcn:readme-translate") {
     handleReadmeTranslate(message.blocks)
       .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: `README 翻译失败：${error && error.message ? error.message : "未知错误"}` }));
+      .catch((error) => sendResponse({ ok: false, error: `内容翻译失败：${error && error.message ? error.message : "未知错误"}` }));
     return true;
   }
 });

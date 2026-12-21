@@ -220,7 +220,7 @@
 
   function buildReadmePromptMessages(blocks) {
     const system = [
-      "你是 GitHub README 技术文档翻译助手。用户会给出若干段从 README 提取的文本，请逐段翻译为简体中文。",
+      "你是 GitHub 页面内容翻译助手。用户会给出若干段从 GitHub 页面（README、Issue、Pull Request、评论等）提取的文本，请逐段翻译为简体中文。",
       "规则：",
       "1. 只翻译自然语言，保持技术含义准确、表达自然。",
       "2. 文本中的占位符形如 ⟦0⟧ 或 ⟦1⟧...⟦/1⟧，代表行内代码、图片或链接。必须原样保留所有占位符（数字与斜杠都不能改），不要翻译或删除它们，可以按中文语序调整位置。",
