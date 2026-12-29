@@ -4,12 +4,10 @@
 // 翻译通过 LLM 完成，保留行内代码/链接/强调等结构，支持原文/译文切换，并按段落缓存。
 (function () {
   const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, td, th, summary, figcaption";
-  const ATOMIC_TAGS = new Set(["code", "kbd", "img", "br", "svg", "input", "button", "hr"]);
-  const WRAPPER_TAGS = new Set(["a", "strong", "em", "b", "i", "del", "s", "u", "sup", "sub", "mark", "small"]);
+  const { serializeBlock, rebuildBlock } = globalThis.GithubCNRich;
   const MAX_BLOCK_CHARS = 3000;
   const CHUNK_MAX_BLOCKS = 6;
   const CHUNK_MAX_CHARS = 2000;
-  const TOKEN_PATTERN = /⟦(\/?)(\d+)⟧/g;
   const EDITABLE_SELECTOR =
     "textarea, input, [contenteditable], [role='textbox'], .cm-editor, .cm-content, .CodeMirror, .monaco-editor";
   const CAN_HOVER =
@@ -97,52 +95,6 @@
     return null;
   }
 
-  function serializeBlock(block) {
-    const tokens = [];
-    let text = "";
-    let invalid = false;
-
-    function walk(node) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        const value = node.nodeValue || "";
-        if (value.includes("⟦") || value.includes("⟧")) invalid = true;
-        text += value;
-        return;
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) return;
-
-      if (node.matches && node.matches("a.anchor")) return;
-      if (node.matches && node.matches(EDITABLE_SELECTOR)) return;
-      const tag = node.tagName.toLowerCase();
-      if (tag === "script" || tag === "style" || tag === "svg" || tag === "template") return;
-
-      if (ATOMIC_TAGS.has(tag)) {
-        const id = tokens.length;
-        tokens.push({ type: "atomic", node: node.cloneNode(true) });
-        text += `⟦${id}⟧`;
-        return;
-      }
-
-      if (WRAPPER_TAGS.has(tag)) {
-        const id = tokens.length;
-        tokens.push({ type: "wrapper", node: node.cloneNode(false) });
-        text += `⟦${id}⟧`;
-        for (const child of node.childNodes) walk(child);
-        text += `⟦/${id}⟧`;
-        return;
-      }
-
-      for (const child of node.childNodes) walk(child);
-    }
-
-    for (const child of block.childNodes) walk(child);
-    if (invalid) return null;
-
-    const normalized = text.replace(/\s+/g, " ").trim();
-    if (!normalized) return null;
-    return { text: normalized, tokens };
-  }
-
   function isTranslatableText(text) {
     return /[A-Za-z]/.test(text.replace(/⟦\/?\d+⟧/g, ""));
   }
@@ -180,53 +132,6 @@
       return [{ id: "0", block: item.container, text: serialized.text, tokens: serialized.tokens }];
     }
     return collectEntries(item.container, 0);
-  }
-
-  function rebuildBlock(translatedText, tokens) {
-    const fragment = document.createDocumentFragment();
-    const stack = [];
-    const used = new Set();
-    let container = fragment;
-    let lastIndex = 0;
-
-    const appendText = (value) => {
-      if (value) container.appendChild(document.createTextNode(value));
-    };
-
-    TOKEN_PATTERN.lastIndex = 0;
-    let match;
-    while ((match = TOKEN_PATTERN.exec(translatedText))) {
-      appendText(translatedText.slice(lastIndex, match.index));
-      lastIndex = TOKEN_PATTERN.lastIndex;
-
-      const closing = match[1] === "/";
-      const id = Number(match[2]);
-      const token = tokens[id];
-      if (!token) return null;
-
-      if (closing) {
-        if (token.type !== "wrapper") return null;
-        if (stack.length === 0 || stack[stack.length - 1].id !== id) return null;
-        stack.pop();
-        container = stack.length > 0 ? stack[stack.length - 1].node : fragment;
-      } else {
-        if (used.has(id)) return null;
-        used.add(id);
-        if (token.type === "atomic") {
-          container.appendChild(token.node.cloneNode(true));
-        } else {
-          const clone = token.node.cloneNode(false);
-          container.appendChild(clone);
-          stack.push({ id, node: clone });
-          container = clone;
-        }
-      }
-    }
-
-    appendText(translatedText.slice(lastIndex));
-    if (stack.length !== 0) return null;
-    if (used.size !== tokens.length) return null;
-    return fragment;
   }
 
   function requestChunk(blocks, requestId) {

@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const toPlain = (value) => JSON.parse(JSON.stringify(value));
 
 const context = vm.createContext({ URL });
-for (const file of ["src/js/core.js", "src/js/glossary.js", "src/js/llm.js"]) {
+for (const file of ["src/js/core.js", "src/js/rich-text.js", "src/js/glossary.js", "src/js/llm.js"]) {
   const filePath = path.join(root, file);
   vm.runInContext(fs.readFileSync(filePath, "utf8"), context, { filename: filePath });
 }
@@ -307,4 +307,14 @@ test("术语表无重复，同名内置词条一致，每次请求最多匹配 3
   for (const [key, value] of terms.entries) {
     if (builtin.has(key)) assert.equal(builtin.get(key), value, key);
   }
+});
+
+test("富文本允许同级换序，拒绝丢失、重复、错位和交叉嵌套", () => {
+  const source = "Open ⟦0⟧your ⟦1⟧settings⟦/1⟧⟦/0⟧ with ⟦2⟧.";
+  assert.match(llm.buildPromptMessages(source)[0].content, /完整保留/);
+  assert.ok(llm.validateSuggestion(source, "用⟦2⟧打开⟦0⟧你的⟦1⟧设置⟦/1⟧⟦/0⟧。").ok);
+  for (const bad of [
+    "打开设置", "⟦0⟧你的⟦1⟧ ⟦/1⟧⟦/0⟧⟦2⟧", "⟦0⟧⟦1⟧设置⟦/0⟧⟦/1⟧⟦2⟧", "⟦0⟧你的⟦/0⟧⟦1⟧设置⟦/1⟧⟦2⟧",
+    "⟦2⟧⟦0⟧⟦1⟧设置⟦/1⟧⟦/0⟧⟦2⟧",
+  ]) assert.equal(llm.validateSuggestion(source, bad).ok, false);
 });

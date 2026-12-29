@@ -62,9 +62,9 @@
         const result = await chrome.runtime.sendMessage({ type: "githubcn:llm-suggest", text: key });
         if (request !== revision || !button.isConnected) return;
         if (!result?.ok || !result.translation) throw new Error(result?.error || "未收到译文");
-        input.value = result.translation;
+        root.GithubCNRich.edit(input, key, result.translation, scope);
         onDraft?.(input.value);
-        if (!button.closest("[hidden]")) input.focus();
+        if (!button.closest("[hidden]")) root.GithubCNRich.focus(input);
       } catch (error) {
         if (request === revision) setStatus(error.message, true);
       } finally {

@@ -187,8 +187,73 @@
     }
   }
 
+  const rich = globalThis.GithubCNRich;
+  const richSelector = "p, div, span, small, label, li, dd, dt, td, th, h1, h2, h3, h4, h5, h6, figcaption";
+  const liveBlocks = new WeakMap();
+
+  // 只接管一整句中的内联元素，不合并表单、导航组或独立控件。
+  function readSentence(block) {
+    if (!block.children?.length || !block.matches(richSelector) || block.childElementCount > 20 ||
+        block.closest(CONTROL_SELECTOR) || block.closest(SCAN_EXCLUDED) ||
+        !Array.from(block.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && /[a-z]/i.test(originalText(node)))) return null;
+    const result = rich.serializeBlock(block, {
+      live: true,
+      read: originalText,
+      excluded: (node) => node.matches(SCAN_EXCLUDED) || node.matches("[role=button], [contenteditable]") ||
+        (node.localName !== "code" && node.matches(EXCLUDED_SELECTOR)),
+    });
+    return result?.tokens.length && result.text.length <= 500 ? result : null;
+  }
+
+  function snapshot(block, sentence) {
+    const nodes = [block, ...sentence.tokens.filter((token) => token.type === "wrapper").map((token) => token.node)];
+    return nodes.map((node) => [node, Array.from(node.childNodes)]);
+  }
+
+  function currentBlock(block) {
+    const record = liveBlocks.get(block);
+    if (!record) return null;
+    // GitHub 自己更新了节点时，不用旧快照覆盖新内容。
+    if (block.textContent !== record.content || record.rendered.some(([node, children]) =>
+      node.childNodes.length !== children.length || children.some((child, i) => node.childNodes[i] !== child))) {
+      liveBlocks.delete(block);
+      return null;
+    }
+    return record;
+  }
+
+  function applySentence(block) {
+    const previous = currentBlock(block);
+    const sentence = previous?.sentence || readSentence(block);
+    if (!sentence) return false;
+    const { text, tokens } = sentence;
+    const value = !display.paused && !peeking && resolveTerm(text, block, builtin, personal, display.technical);
+    const bilingual = display.mode === "bilingual";
+    if (previous && previous.value === value && previous.bilingual === bilingual) return true;
+    if (previous) {
+      liveBlocks.delete(block);
+      for (const [node, children] of previous.original) node.replaceChildren(...children);
+    }
+    if (!value || !rich.preserves(text, value)) return false;
+    const original = snapshot(block, sentence);
+    const fragment = rich.rebuildBlock(value, tokens, true);
+    if (!fragment) return false;
+    if (bilingual) fragment.append(" (" + rich.plain(text) + ")");
+    block.replaceChildren(fragment);
+    liveBlocks.set(block, { sentence, value, bilingual, original, rendered: snapshot(block, sentence), content: block.textContent });
+    return true;
+  }
+
+  function selectionKey(element, selected) {
+    const block = element.closest(richSelector);
+    if (!block || isExcluded(block)) return null;
+    const sentence = currentBlock(block)?.sentence || readSentence(block);
+    if (!sentence || normalizeKey(block.textContent) !== normalizeKey(selected)) return null;
+    return sentence.text;
+  }
+
   // 扫描和翻译使用相同的节点顺序与排除规则。扫描额外排除隐藏内容和身份信息。
-  function walkInterface(root, visitText, visitAttribute, skip = null) {
+  function walkInterface(root, visitText, visitAttribute, visitSentence, skip = null) {
     if (!root) return;
     if (root.nodeType === Node.TEXT_NODE) {
       if (!isTextExcluded(root.parentElement)) visitText(root);
@@ -205,13 +270,14 @@
       }
       if (node.nodeType !== Node.ELEMENT_NODE || node.matches(EXCLUDED_SELECTOR) || skip?.(node)) continue;
       visitAttributes(node, visitAttribute);
+      if (visitSentence(node)) continue;
       if (node.tagName === "TEXTAREA" || node.tagName === "INPUT") continue;
       for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]);
     }
   }
 
   function translateTree(root) {
-    walkInterface(root, translateTextNode, applyAttribute);
+    walkInterface(root, translateTextNode, applyAttribute, applySentence);
   }
 
   const observer = new MutationObserver((mutations) => {
@@ -219,6 +285,14 @@
     const roots = new Set();
     const attributes = new Set();
     for (const mutation of mutations) {
+      if (mutation.type !== "attributes") {
+        const target = mutation.type === "characterData" ? mutation.target.parentElement : mutation.target;
+        const block = target?.closest?.(richSelector);
+        if (block && (liveBlocks.has(block) || (block.children?.length && readSentence(block)))) {
+          roots.add(block);
+          continue;
+        }
+      }
       if (mutation.type === "childList") {
         for (const node of mutation.addedNodes) roots.add(node);
       } else if (mutation.type === "characterData") {
@@ -376,7 +450,15 @@
       if (!node.parentElement.closest("kbd")) add(source, node.parentElement);
     }
 
-    walkInterface(document.body, scanText, (element, name, source) => add(source, element),
+    function scanSentence(block) {
+      if (currentBlock(block)) return true;
+      const sentence = readSentence(block);
+      if (!sentence) return false;
+      if (sentence.tokens.every(({ node }) => visible(node))) add(sentence.text, block);
+      return true;
+    }
+
+    walkInterface(document.body, scanText, (element, name, source) => add(source, element), scanSentence,
       (element) => element.matches(SCAN_EXCLUDED));
     return [...keys];
   }
@@ -418,6 +500,7 @@
   if (globalThis.GithubCNUI && typeof globalThis.GithubCNUI.create === "function") {
     globalThis.GithubCNUI.create({
       isExcluded,
+      selectionKey,
       getUserEntry,
       getCurrentTranslation: (key) => resolveTerm(normalizeKey(key), null, builtin, personal, display.technical),
       saveEntry: saveUserEntry,

@@ -2,6 +2,7 @@
 (function (root) {
   const { normalizeKey, toSelectionKey } = root.GithubCN;
 
+  const rich = root.GithubCNRich;
   const HOST_ID = "githubcn-translator-root";
 
   const CSS = `
@@ -273,8 +274,6 @@
       const selection = typeof getSelection === "function" ? getSelection.call(root) : null;
       if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
 
-      const key = toSelectionKey(selection.toString());
-      if (!key) return null;
 
       const range = selection.getRangeAt(0);
       const container = range.commonAncestorContainer;
@@ -282,6 +281,9 @@
       if (!element) return null;
       if (typeof element.closest === "function" && element.closest("input, textarea")) return null;
       if (options.isExcluded(element)) return null;
+      const selected = selection.toString();
+      const key = options.selectionKey(element, selected) || toSelectionKey(selected);
+      if (!key) return null;
 
       const rect = range.getBoundingClientRect();
       if (!rect || (rect.width === 0 && rect.height === 0)) return null;
@@ -320,8 +322,8 @@
       const currentValue = userValue || options.getCurrentTranslation(activeKey) || "";
 
       hideChip();
-      originalEl.textContent = activeKey;
-      inputEl.value = currentValue;
+      rich.show(originalEl, activeKey, shadow);
+      rich.edit(inputEl, activeKey, currentValue, shadow);
       deleteBtn.hidden = !userValue;
       saveBtn.disabled = false;
       deleteBtn.disabled = false;
@@ -345,8 +347,8 @@
 
       panel.style.left = `${Math.round(left)}px`;
       panel.style.top = `${Math.round(top)}px`;
-      if (typeof inputEl.focus === "function") inputEl.focus();
-      if (typeof inputEl.select === "function") inputEl.select();
+      rich.focus(inputEl);
+      if (!inputEl.hidden) inputEl.select();
     }
 
     async function handleSave() {
@@ -354,7 +356,11 @@
       const value = normalizeKey(inputEl.value);
       if (!value) {
         setStatus("请输入译文", true);
-        if (typeof inputEl.focus === "function") inputEl.focus();
+        rich.focus(inputEl);
+        return;
+      }
+      if (!rich.preserves(activeKey, value)) {
+        setStatus("译文缺少行内标记", true);
         return;
       }
       if (value === activeKey) {

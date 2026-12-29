@@ -1,5 +1,6 @@
 // 扫描结果和未提交的译文只保存在当前侧边栏中。
 globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
+  const rich = globalThis.GithubCNRich;
   const { normalizeKey } = globalThis.GithubCN;
   const storage = chrome.storage.local;
   const ignoredKey = "ignoredTerms";
@@ -29,7 +30,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
     for (const key of ignored) {
       const item = document.createElement("li");
       const text = document.createElement("div");
-      text.textContent = key;
+      rich.show(text, key);
       const restore = document.createElement("button");
       restore.textContent = "恢复";
       restore.onclick = () => changeIgnore(key, false);
@@ -66,28 +67,29 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
 
   function filtered() {
     const query = normalizeKey(search.value).toLowerCase();
-    return pending().filter((key) => key.toLowerCase().includes(query));
+    return pending().filter((key) => rich.plain(key).toLowerCase().includes(query));
   }
 
   function open(key) {
     if (saving) return;
     active = key;
     render();
-    list.querySelector("form input")?.focus();
+    const field = list.querySelector("form input");
+    if (field) rich.focus(field);
   }
 
   function editor(key) {
     const form = byId("editor").content.firstElementChild.cloneNode(true);
     const input = form.querySelector("input");
     const message = form.querySelector(".status");
-    form.querySelector("strong").textContent = key;
-    input.value = drafts.get(key) || "";
+    rich.show(form.querySelector("strong"), key);
+    rich.edit(input, key, drafts.get(key) || "");
     input.oninput = () => drafts.set(key, input.value);
     form.querySelector(".cancel").onclick = () => {
       if (saving) return;
       drafts.delete(key);
       open(null);
-      [...list.querySelectorAll(".term")].find((button) => button.textContent === key)?.focus();
+      [...list.querySelectorAll(".term")].find((button) => button.dataset.key === key)?.focus();
     };
     input.onkeydown = (event) => {
       if (event.isComposing) return;
@@ -109,6 +111,10 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
         setStatus(message, "译文不能为空或与原文相同", true);
         return;
       }
+      if (!rich.preserves(key, value)) {
+        setStatus(message, "译文缺少行内标记", true);
+        return;
+      }
       const keys = filtered();
       const next = keys[keys.indexOf(key) + 1];
       saving = true;
@@ -118,7 +124,8 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
         active = next || null;
         setStatus(status, "");
         render();
-        if (!byId("pending").hidden) list.querySelector("form input")?.focus();
+        const field = list.querySelector("form input");
+        if (field && !byId("pending").hidden) rich.focus(field);
       } catch (error) {
         setStatus(message, error.message, true);
       } finally {
@@ -147,7 +154,8 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
       } else {
         const term = document.createElement("button");
         term.className = "term";
-        term.textContent = key;
+        term.dataset.key = key;
+        rich.show(term, key);
         term.onclick = () => open(key);
         const add = iconButton("translate", "plus", "翻译", key);
         add.onclick = term.onclick;

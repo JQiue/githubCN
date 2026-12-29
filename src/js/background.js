@@ -1,4 +1,4 @@
-importScripts("core.js", "glossary.js", "llm.js");
+importScripts("core.js", "rich-text.js", "glossary.js", "llm.js");
 
 // 点击工具栏的扩展图标时，从浏览器右侧打开个人词库侧边栏
 try {
@@ -184,7 +184,7 @@ async function handleSuggest(rawText) {
   const cache = rawCache && typeof rawCache === "object" && !Array.isArray(rawCache) ? rawCache : {};
   const cacheKey = makeCacheKey(settings, text);
   const cached = cache[cacheKey];
-  if (cached && typeof cached.value === "string" && cached.value) {
+  if (cached && typeof cached.value === "string" && cached.value && hasPreservedReadmeTokens(text, cached.value)) {
     return { ok: true, translation: cached.value, cached: true };
   }
 

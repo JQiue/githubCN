@@ -42,6 +42,8 @@
       "js": [
         "js/translations.js",
         "js/core.js",
+        "js/rich-text.js",
+        "js/rich-editor.js",
         "js/rules.js",
         "js/suggestion.js",
         "js/translator-ui.js",

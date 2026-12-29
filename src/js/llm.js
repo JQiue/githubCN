@@ -151,6 +151,7 @@
       "2. 译文简洁自然，使用简体中文；遵循提供的 GitHub 术语。",
       "3. 不要解释、不要输出 Markdown、不要添加原文没有的信息。",
       '4. 只输出一个 JSON 对象：{"translated": "中文译文"} 或 {"translated": null}。',
+      String(text).includes("⟦") ? "完整保留 ⟦n⟧ 和 ⟦/n⟧。翻译成对标记内的文字，按中文语序移动整个标记组，保持配对和嵌套关系。" : "",
       glossaryHint([text], entries),
     ]
       .filter(Boolean)
@@ -269,16 +270,7 @@
     return (String(text ?? "").match(/⟦\/?\d+⟧/g) || []).slice().sort();
   }
 
-  /** 检查译文是否完整保留了原文中的 ⟦n⟧ / ⟦/n⟧ 占位符（数量与内容一致）。 */
-  function hasPreservedReadmeTokens(source, translation) {
-    const a = extractReadmeTokens(source);
-    const b = extractReadmeTokens(translation);
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (a[i] !== b[i]) return false;
-    }
-    return true;
-  }
+  const hasPreservedReadmeTokens = root.GithubCNRich.preserves;
 
   /**
    * 解析模型返回的 choices[0].message.content。
@@ -321,6 +313,7 @@
     const key = core.normalizeKey(original);
     const value = core.normalizeKey(translation);
     if (!value) return { ok: false, error: "LLM 返回了空译文" };
+    if (!hasPreservedReadmeTokens(key, value)) return { ok: false, error: "译文中的行内标记不完整" };
     if (value === key) return { ok: false, error: "LLM 返回的译文与原文相同" };
     if (!/[\u3400-\u9fff]/.test(value)) {
       return { ok: false, error: "LLM 返回的内容不是中文译文" };

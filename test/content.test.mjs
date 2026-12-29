@@ -123,7 +123,7 @@ function createEnvironment() {
 
 function mount(body, environment) {
   environment.document.body = body;
-  for (const file of ["src/js/core.js", "src/js/rules.js", "src/js/translations.js", "src/js/content.js"]) {
+  for (const file of ["src/js/core.js", "src/js/rich-text.js", "src/js/rules.js", "src/js/translations.js", "src/js/content.js"]) {
     const filePath = path.join(root, file);
     vm.runInContext(fs.readFileSync(filePath, "utf8"), environment.context, { filename: filePath });
   }

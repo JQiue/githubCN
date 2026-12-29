@@ -9,6 +9,7 @@
     parseEntriesText,
   } = globalThis.GithubCN;
 
+  const rich = globalThis.GithubCNRich;
   const storage = chrome.storage.local;
   const els = {
     addForm: document.getElementById("add-form"),
@@ -107,7 +108,7 @@
     button.dataset.action = action;
     button.dataset.key = key;
     button.title = label;
-    button.setAttribute("aria-label", label + " " + key);
+    button.setAttribute("aria-label", label + " " + rich.plain(key));
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const use = document.createElementNS(svg.namespaceURI, "use");
     use.setAttribute("href", "#" + icon);
@@ -120,13 +121,14 @@
     const query = byId("filter").value.trim().toLowerCase();
     els.list.replaceChildren();
     for (const [key, value] of entries) {
-      if (![key, value].some((text) => text.toLowerCase().includes(query))) continue;
+      if (![key, value].some((text) => rich.plain(text).toLowerCase().includes(query))) continue;
       const item = document.createElement("li");
       const text = document.createElement("div");
       const translation = document.createElement("div");
       translation.className = "entry-value";
-      translation.textContent = value;
-      text.append(key, translation);
+      rich.show(translation, value);
+      rich.show(text, key);
+      text.append(translation);
       item.append(text, iconButton("edit", "edit", "编辑", key), iconButton("delete", "delete", "删除", key));
       els.list.append(item);
     }
@@ -143,10 +145,17 @@
     els.addForm.hidden = false;
     els.addKey.value = key;
     els.addKey.readOnly = !!key;
-    els.addValue.value = value;
+    els.addKey.nextElementSibling?.remove();
+    els.addKey.hidden = key.includes("⟦");
+    if (els.addKey.hidden) {
+      const source = document.createElement("span");
+      rich.show(source, key);
+      els.addKey.after(source);
+    }
+    rich.edit(els.addValue, key, value);
     els.empty.hidden = true;
     setStatus(els.addStatus, "");
-    (key ? els.addValue : els.addKey).focus();
+    rich.focus(key ? els.addValue : els.addKey);
   }
   function closeEntry() {
     suggestion.reset();
@@ -174,6 +183,9 @@
 
   async function persist(nextEntries) {
     const next = sanitizeUserEntries(nextEntries);
+    if (next.some(([key, value]) => !rich.preserves(key, value))) {
+      throw new Error("词条中的行内标记不匹配");
+    }
     await storage.set({ [USER_DICTIONARY_KEY]: next });
     entries = next;
     render();

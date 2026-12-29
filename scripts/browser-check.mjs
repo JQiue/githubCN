@@ -437,6 +437,114 @@ try {
   assert.deepEqual(errors, []);
   console.log("OK: profile settings, more than 80 labels, exclusions and saved translations");
 
+  // 用真实的扩展消息、页面事件与本地存储验证富文本往返。
+  const sentence = "You can manage verified email addresses in your ⟦0⟧email settings⟦/0⟧.";
+  const original = "You can manage verified email addresses in your email settings.";
+  const translated = "你可以在电子邮件设置中管理已验证的电子邮件地址。";
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML("afterbegin", `
+      <p id="mail">You can manage verified email addresses in your <a href="/settings/emails">email settings</a>.</p>
+      <p id="mixed">Press <kbd>Ctrl</kbd> to run <code>npm install</code> or <strong>read <em>details</em></strong><br>in <span>help</span>.</p>
+      <p id="reorder">Open <a href="#one">first</a> or <a href="#two">second</a>.</p>
+    `);
+    window.originalLink = document.querySelector("#mail a");
+    window.originalLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      window.linkClicked = true;
+    });
+    scrollTo(0, 0);
+  });
+  const candidates = await scan();
+  assert.ok(candidates.includes(sentence));
+  assert.ok(!candidates.includes("email settings"));
+  const mixed = candidates.find((key) => key.startsWith("Press ⟦"));
+  assert.equal(mixed, "Press ⟦0⟧ to run ⟦1⟧ or ⟦2⟧read ⟦3⟧details⟦/3⟧⟦/2⟧⟦4⟧in ⟦5⟧help⟦/5⟧.");
+  await worker.evaluate(async ({ sentence, mixed }) => {
+    const { userDictionary } = await chrome.storage.local.get("userDictionary");
+    await chrome.storage.local.set({ userDictionary: [...userDictionary,
+      [mixed, "按⟦0⟧运行⟦1⟧，或在⟦5⟧帮助⟦/5⟧中⟦4⟧⟦2⟧阅读⟦3⟧详情⟦/3⟧⟦/2⟧。"],
+    ] });
+    globalThis.fetch = async (_, init) => {
+      const messages = JSON.parse(init.body).messages;
+      if (messages[1].content !== sentence) throw new Error("unexpected rich text");
+      const content = JSON.stringify({ translated: "你可以在⟦0⟧电子邮件设置⟦/0⟧中管理已验证的电子邮件地址。" });
+      return Response.json({ choices: [{ message: { content } }] });
+    };
+  }, { sentence, mixed });
+  await check("#mixed strong em", "详情");
+  await check("#mixed code", "npm install");
+  await check("#mixed kbd", "Ctrl");
+  assert.equal(await page.locator("#mixed br").count(), 1);
+  await panel.evaluate(() => document.querySelector("#scan").click());
+  await panel.bringToFront();
+  await panel.fill("#find", original);
+  await panel.locator("#candidates .term", { hasText: "email settings" }).click();
+  await panel.click("#candidates .suggest");
+  await panel.waitForFunction(() => document.querySelector("#candidates .rt-fields")?.textContent.includes("电子邮件设置"));
+  await check("#mail", original);
+  if (process.env.CAPTURE_RICH === "1") {
+    await panel.setViewportSize({ width: 360, height: 650 });
+    await panel.mouse.move(0, 0);
+    await panel.screenshot({ path: "docs/rich-entry.png" });
+  }
+  await panel.click("#candidates .btn-primary");
+  await check("#mail", translated);
+  await page.bringToFront();
+  await page.click("#mail a");
+  assert.ok(await page.evaluate(() => window.linkClicked && window.originalLink === document.querySelector("#mail a")));
+  assert.equal(await page.getAttribute("#mail a", "href"), "/settings/emails");
+  await panel.click("#bilingual");
+  await check("#mail", translated + " (" + original + ")");
+  await panel.click("#pause");
+  await check("#mail", original);
+  await panel.click("#chinese");
+  await check("#mail", translated);
+  await panel.click("#tab-library");
+  await panel.fill("#filter", original);
+  await panel.click("#list [data-action=edit]");
+  await panel.locator("#add-form .rt-chip .rt-slot").fill("");
+  await panel.click("#add-form .btn-primary");
+  await panel.locator("#add-status.error").waitFor();
+  await check("#mail", translated);
+  await panel.locator("#add-form .rt-chip .rt-slot").fill("邮箱设置");
+  await panel.click("#add-form .btn-primary");
+  await check("#mail a", "邮箱设置");
+  await panel.fill("#filter", original);
+  await panel.click("#list [data-action=delete]");
+  await check("#mail", original);
+  await page.bringToFront();
+  await page.evaluate(() => {
+    const mail = document.querySelector("#mail");
+    getSelection().selectAllChildren(mail);
+    mail.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await page.click(".gcn-chip");
+  await page.locator(".gcn-panel .rt-fields > .rt-slot").first().fill("前往");
+  const linkChip = page.locator(".gcn-panel .rt-fields .rt-chip");
+  await linkChip.dragTo(page.locator(".gcn-panel .rt-fields > .rt-slot").first(), {
+    sourcePosition: { x: 6, y: 8 }, targetPosition: { x: 1, y: 8 },
+  });
+  assert.equal(await page.locator(".gcn-panel .rt-fields > .rt-slot").first().textContent(), "");
+  await linkChip.press("Alt+ArrowRight");
+  assert.equal(await page.locator(".gcn-panel .rt-fields > .rt-slot").first().textContent(), "前往");
+  await page.locator(".gcn-panel .rt-chip .rt-slot").fill("邮箱设置");
+  await page.locator(".gcn-panel .rt-fields > .rt-slot").last().fill("管理邮箱。");
+  await page.click(".gcn-btn-primary");
+  await check("#mail", "前往邮箱设置管理邮箱。");
+  assert.ok(await page.evaluate(() => window.originalLink === document.querySelector("#mail a")));
+  await panel.click("#tab-pending");
+  await panel.fill("#find", "Open first or second");
+  await panel.locator("#candidates .term").click();
+  const chips = panel.locator("#candidates .rt-fields .rt-chip");
+  await chips.first().press("Alt+ArrowRight");
+  assert.equal(await chips.first().textContent(), "second");
+  await panel.locator("#candidates .rt-fields > .rt-slot").first().fill("打开");
+  await panel.click("#candidates .btn-primary");
+  await check("#reorder a", "second");
+  assert.equal(await page.getAttribute("#reorder a", "href"), "#two");
+  assert.deepEqual(errors, []);
+  console.log("OK: rich sentence scan, AI draft, inline editing, original links, keyboard reordering and restore");
+
 } finally {
   await context.close();
 }
