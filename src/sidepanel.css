@@ -68,7 +68,10 @@ button:disabled { opacity: .5; cursor: default; }
 .bar { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 header { padding: 10px var(--pad) 0; }
 h1 { font-size: 17px; gap: 8px; letter-spacing: -.35px; }
-.brand { background: var(--green); color: white; border-radius: 7px; width: 26px; text-align: center; font: 600 16px/26px "Microsoft YaHei", sans-serif; }
+.brand { width: 26px; height: 26px; }
+@media (prefers-color-scheme: dark) {
+  .brand { background: white; border-radius: 50%; }
+}
 #open-settings svg { width: 19px; height: 19px; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--soft); border: 1px solid var(--border); padding: 3px; border-radius: 9px; margin: 12px 0 9px; }
 .modes button { min-height: 28px; border-color: transparent; padding: 2px; color: var(--muted); }
@@ -86,7 +89,16 @@ main { padding: 16px var(--pad); }
 .search svg { position: absolute; left: 10px; top: 9px; color: var(--muted); }
 input:not([type=checkbox]), textarea { background: var(--bg); width: 100%; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
 .search input[type=search] { padding-left: 33px; }
-#pending .search { margin: 12px 0; }
+.scan-tools { flex-wrap: nowrap; margin-bottom: 12px; }
+.scan-tools .search { min-width: 0; }
+.scan-tools button { white-space: nowrap; }
+#scan { padding-inline: 9px; }
+@media (max-width: 320px) {
+  .scan-tools { gap: 5px; }
+  #scan svg { display: none; }
+  #scan { padding-inline: 6px; }
+  .scan-tools input[type=search] { padding-right: 3px; }
+}
 #pending > .hint { margin-bottom: 6px; }
 #clear-scan { color: var(--muted); }
 ul { list-style: none; margin-top: 6px; }

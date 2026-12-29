@@ -1,5 +1,5 @@
 // 扫描结果和未提交的译文只保存在当前侧边栏中。
-globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
+globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggestion, save }) {
   const { normalizeKey } = globalThis.GithubCN;
   const storage = chrome.storage.local;
   const ignoredKey = "ignoredTerms";
@@ -95,26 +95,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
       if (event.key === "Escape") form.querySelector(".cancel").click();
     };
     suggest.hidden = !enabled;
-    suggest.onclick = async () => {
-      suggest.disabled = true;
-      const initial = input.value;
-      setStatus(message, "正在生成建议…");
-      try {
-        const result = await chrome.runtime.sendMessage({ type: "githubcn:llm-suggest", text: key });
-        if (!result?.ok) throw new Error(result?.error || "未收到译文");
-        if (!form.isConnected) return;
-        if (input.value === initial) {
-          input.value = result.translation;
-          drafts.set(key, input.value);
-          input.focus();
-        }
-        setStatus(message, input.value === result.translation ? "请核对译文后保存" : "已保留手动输入的译文");
-      } catch (error) {
-        setStatus(message, error.message, true);
-      } finally {
-        suggest.disabled = false;
-      }
-    };
+    bindSuggestion(suggest, () => key, input, message, (value) => drafts.set(key, value));
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (saving) return;
@@ -148,8 +129,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
     if (!keys.includes(active)) active = null;
     byId("remaining").textContent = count;
     byId("clear-scan").disabled = !terms;
-    byId("progress").textContent = terms ? "待翻译 " + count + " 条 · 已保存 " +
-      terms.filter((key) => known.has(key)).length + " 条" : "当前页面";
+    byId("progress").textContent = "待翻译 " + count + " 条";
     const empty = byId("scan-empty");
     empty.hidden = !!keys.length;
     empty.textContent = !terms ? "扫描 GitHub 页面，查找未翻译的控件。" :

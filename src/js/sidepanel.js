@@ -92,6 +92,44 @@
     element.classList.toggle("error", Boolean(isError));
   }
 
+  // 表单可被复用。切换词条、关闭或手动输入后，过期响应不再操作表单。
+  function bindSuggestion(button, getKey, input, status, onDraft) {
+    let revision = 0;
+    function invalidate() {
+      revision++;
+      button.disabled = false;
+      setStatus(status, "");
+    }
+    input.addEventListener("input", invalidate);
+    button.onclick = async () => {
+      const key = normalizeKey(getKey());
+      if (!key) {
+        setStatus(status, "请先填写英文原文", true);
+        return;
+      }
+      const request = ++revision;
+      button.disabled = true;
+      setStatus(status, "正在生成建议…");
+      try {
+        const result = await chrome.runtime.sendMessage({ type: "githubcn:llm-suggest", text: key });
+        if (request !== revision || !button.isConnected) return;
+        if (!result?.ok || !result.translation) throw new Error(result?.error || "未收到译文");
+        input.value = result.translation;
+        onDraft?.(input.value);
+        if (!button.closest("[hidden]")) input.focus();
+        setStatus(status, result.local ? "已匹配本地术语，请核对后保存" : "请核对译文后保存");
+      } catch (error) {
+        if (request === revision) setStatus(status, error.message, true);
+      } finally {
+        if (request === revision) button.disabled = false;
+      }
+    };
+    return invalidate;
+  }
+
+  const resetSuggestion = bindSuggestion(byId("add-suggest"), () => els.addKey.value, els.addValue, els.addStatus);
+  els.addKey.addEventListener("input", resetSuggestion);
+
   function iconButton(action, icon, label, key) {
     const button = document.createElement("button");
     button.type = "button";
@@ -128,6 +166,7 @@
 
   byId("filter").oninput = showLibrary;
   function editEntry(key, value) {
+    resetSuggestion();
     els.addForm.hidden = false;
     els.addKey.value = key;
     els.addKey.readOnly = !!key;
@@ -137,6 +176,7 @@
     (key ? els.addValue : els.addKey).focus();
   }
   function closeEntry() {
+    resetSuggestion();
     els.addForm.hidden = true;
     setStatus(els.addStatus, "");
     showLibrary();
@@ -327,7 +367,7 @@
   });
 
   const review = globalThis.GithubCNReview({
-    byId, iconButton, setStatus,
+    byId, iconButton, setStatus, bindSuggestion,
     save: (key, value) => persist([...entries, [key, value]]),
   });
 

@@ -162,6 +162,10 @@ try {
     chrome.permissions.contains = (_, callback) => callback(true);
     globalThis.fetch = async (_, init) => {
       const prompt = JSON.parse(init.body).messages[1].content;
+      if (prompt === "Deployment rules") {
+        if (!JSON.parse(init.body).messages[0].content.includes("Deployment=部署")) throw new Error("missing term");
+        return Response.json({ choices: [{ message: { content: '{"translated":"部署规则"}' } }] });
+      }
       if (prompt === "Interaction limits") {
         return Response.json({ choices: [{ message: { content: '{"translated":"互动限制"}' } }] });
       }
@@ -181,10 +185,15 @@ try {
   await panel.bringToFront();
   await panel.click("#tab-pending");
   await panel.getByText("Interaction limits", { exact: true }).click();
-  await panel.click(".suggest");
+  await panel.click("#candidates .suggest");
   await panel.waitForFunction(() => document.querySelector("#candidates input").value === "互动限制");
   await check("#split", "Interaction limits");
+  assert.equal(await panel.textContent("#progress"), "待翻译 6 条");
   await panel.setViewportSize({ width: 280, height: 600 });
+  assert.ok(await panel.evaluate(() => {
+    const [search, scan, clear] = ["find", "scan", "clear-scan"].map((id) => document.getElementById(id).getBoundingClientRect());
+    return search.right <= scan.left && scan.right <= clear.left && Math.abs(search.top - clear.top) < 3;
+  }));
   assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await panel.setViewportSize({ width: 360, height: 740 });
   await panel.evaluate(() => scrollTo(0, 0));
@@ -203,12 +212,40 @@ try {
   await panel.click("#tab-library");
   await panel.click("#new");
   await panel.fill("#add-key", "Deployment rules");
-  await panel.fill("#add-value", "部署规则");
+  assert.equal(await panel.locator("#new svg").count(), 0);
+  assert.equal(await panel.textContent("#add-form .btn-primary"), "保存");
+  assert.ok(await panel.locator(".brand").evaluate((icon) => icon.naturalWidth === 48));
+  await panel.click("#add-suggest");
+  await panel.waitForFunction(() => document.querySelector("#add-value").value === "部署规则");
+  assert.equal(await panel.locator("#list li").count(), 3);
   await panel.click("#add-form .btn-primary");
   await panel.getByText("部署规则", { exact: true }).waitFor();
   if (process.env.CAPTURE_PANEL === "1") {
     await panel.screenshot({ path: "docs/library.png", fullPage: true });
   }
+  await panel.locator("[data-action=edit]").last().click();
+  await panel.fill("#add-value", "");
+  await panel.click("#add-suggest");
+  await panel.waitForFunction(() => document.querySelector("#add-value").value === "部署规则");
+  await panel.click("#cancel-add");
+  await panel.click("#new");
+  await panel.fill("#add-key", "Secrets and variables");
+  await panel.click("#add-suggest");
+  await panel.waitForFunction(() => document.querySelector("#add-value").value === "机密和变量");
+  if (process.env.CAPTURE_PANEL === "1") {
+    await panel.mouse.move(0, 0);
+    await panel.screenshot({ path: "docs/add-entry.png", fullPage: true });
+  }
+  await panel.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (message) => message.text === "Late reply"
+      ? new Promise((resolve) => { window.finishSuggestion = resolve; }) : original(message);
+  });
+  await panel.fill("#add-key", "Late reply");
+  await panel.click("#add-suggest");
+  await panel.fill("#add-value", "手动译文");
+  await panel.evaluate(() => window.finishSuggestion({ ok: true, translation: "过期译文" }));
+  assert.equal(await panel.inputValue("#add-value"), "手动译文");
   console.log("OK: model suggestion, narrow layout, split control translation and manual entry");
   const article = page.locator("article").first();
   await page.bringToFront();
@@ -238,7 +275,7 @@ try {
   console.log("OK: README markup, restore, Turbo navigation, comments and cancellation");
   const options = await context.newPage();
   await options.goto("chrome-extension://" + base + "/options.html");
-  await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "3");
+  await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "4");
   await options.click("#llm-clear-cache");
   await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "0");
   assert.deepEqual(errors, []);

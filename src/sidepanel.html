@@ -24,7 +24,7 @@
     </svg>
     <header>
       <div class="bar">
-        <h1><span class="brand" aria-hidden="true">译</span>GithubCN</h1>
+        <h1><img class="brand" src="img/icon-48.png" alt="">GithubCN</h1>
         <button id="open-settings" class="icon" title="LLM 设置" aria-label="LLM 设置"><svg><use href="#gear"/></svg></button>
       </div>
       <div class="modes" role="group" aria-label="界面显示">
@@ -47,24 +47,28 @@
       <section id="library" role="tabpanel" aria-labelledby="tab-library">
         <div class="bar">
           <label class="search"><svg><use href="#search"/></svg><input type="search" id="filter" placeholder="搜索原文或译文" aria-label="搜索个人词库"></label>
-          <button id="new" class="btn-primary"><svg><use href="#plus"/></svg>新增</button>
+          <button id="new" class="btn-primary">新增</button>
         </div>
         <form id="add-form" autocomplete="off" hidden>
           <label>英文原文<input id="add-key" type="text" placeholder="Actions" spellcheck="false" required></label>
           <label>中文译文<input id="add-value" type="text" placeholder="操作" required></label>
-          <div class="actions"><button id="cancel-add" type="button">取消</button><button class="btn-primary">保存词条</button></div>
+          <div class="actions">
+            <button id="add-suggest" type="button" class="suggest link" title="优先匹配本地术语，未命中时使用已配置的模型"><svg><use href="#spark"/></svg>LLM 建议</button>
+            <button id="cancel-add" type="button">取消</button>
+            <button class="btn-primary">保存</button>
+          </div>
         </form>
         <p id="add-status" class="status" role="status"></p>
         <p id="empty" class="empty"></p>
         <ul id="list"></ul>
       </section>
       <section id="pending" role="tabpanel" aria-labelledby="tab-pending" hidden>
-        <div class="bar">
+        <div class="bar scan-tools">
+          <label class="search"><svg><use href="#search"/></svg><input type="search" id="find" placeholder="搜索候选词" aria-label="搜索候选词"></label>
           <button id="scan" class="btn-primary"><svg><use href="#focus"/></svg>扫描当前页</button>
           <button id="clear-scan" class="link" disabled>清空</button>
         </div>
         <p class="status" id="scan-status" role="status"></p>
-        <label class="search"><svg><use href="#search"/></svg><input type="search" id="find" placeholder="搜索候选词" aria-label="搜索候选词"></label>
         <div class="bar hint">
           <span id="progress" role="status"></span>
           <label><input id="abbreviations" type="checkbox">显示缩写</label>
@@ -76,7 +80,7 @@
             <strong></strong>
             <input type="text" placeholder="输入中文译文" aria-label="中文译文" required>
             <div class="actions">
-              <button type="button" class="suggest link" title="将此原文发送到已配置的模型"><svg><use href="#spark"/></svg>AI 建议</button>
+              <button type="button" class="suggest link" title="优先匹配本地术语，未命中时使用已配置的模型"><svg><use href="#spark"/></svg>AI 建议</button>
               <button type="button" class="cancel">取消</button>
               <button class="btn-primary" title="Enter 保存并继续">保存</button>
             </div>
