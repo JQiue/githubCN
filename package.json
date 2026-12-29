@@ -1,7 +1,7 @@
 {
   "name": "github_cn",
-  "version": "2.1.0",
-  "description": "Github 浏览器汉化扩展",
+  "version": "2.2.0",
+  "description": "GitHub 界面汉化扩展",
   "scripts": {
     "check": "node scripts/check-translations.mjs",
     "test": "node --test",

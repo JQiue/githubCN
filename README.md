@@ -2,7 +2,7 @@
 
 GitHub 界面中文汉化浏览器扩展。基础汉化离线运行，无需配置模型。
 
-[安装 Edge 版](https://microsoftedge.microsoft.com/addons/detail/githubcn/onlodfoebaobhmlhgcbddjngjbkdbfaj) · [贡献词条](#补充翻译词条) · [隐私政策](PRIVACY.md)
+[安装 Edge 版](https://microsoftedge.microsoft.com/addons/detail/githubcn/onlodfoebaobhmlhgcbddjngjbkdbfaj) · [贡献词条](#补充翻译词条) · [更新记录](CHANGELOG.md) · [隐私政策](PRIVACY.md)
 
 以下说明对应仓库源码，商店版功能以已发布的版本为准。
 
