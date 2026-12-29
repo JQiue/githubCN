@@ -182,3 +182,14 @@ test("parseEntriesText 能解析内置词典文件中的全部词条", () => {
   assert.ok(allData.length >= 656);
   assert.deepEqual(toPlain(core.parseEntriesText(source)), toPlain(allData));
 });
+
+test("内置词条保留分支名，统一 Actions 作业用语，避免单独翻译句子片段", () => {
+  const terms = new Map(allData);
+  assert.equal(terms.get("Commit directly to the main branch"), "直接提交到 main 分支");
+  for (const key of ["Re-run all jobs", "Re-run failed jobs"]) {
+    assert.ok(terms.get(key).includes(terms.get("Jobs")));
+  }
+  for (const key of ["You can", "@mention", "other users and organizations to link to them."]) {
+    assert.equal(terms.has(key), false);
+  }
+});

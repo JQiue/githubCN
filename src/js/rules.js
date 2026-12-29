@@ -9,7 +9,7 @@
       ["#actions-tab, a[href$='/actions'], [data-tab-item='actions-tab']", "GitHub Actions"],
     ]],
     ["Close", [
-      ["[data-testid='close-issue-button'], .js-comment-and-button", "关闭问题"],
+      ["[data-testid='close-issue-button']", "关闭问题"],
     ]],
   ]);
 

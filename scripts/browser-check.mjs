@@ -443,6 +443,7 @@ try {
   const translated = "你可以在电子邮件设置中管理已验证的电子邮件地址。";
   await page.evaluate(() => {
     document.body.insertAdjacentHTML("afterbegin", `
+      <p id="mention">You can <strong>@mention</strong> other users and organizations to link to them.</p>
       <p id="mail">You can manage verified email addresses in your <a href="/settings/emails">email settings</a>.</p>
       <p id="mixed">Press <kbd>Ctrl</kbd> to run <code>npm install</code> or <strong>read <em>details</em></strong><br>in <span>help</span>.</p>
       <p id="reorder">Open <a href="#one">first</a> or <a href="#two">second</a>.</p>
@@ -455,6 +456,7 @@ try {
     scrollTo(0, 0);
   });
   const candidates = await scan();
+  assert.equal(await page.locator("#mention strong").textContent(), "@ 提及");
   assert.ok(candidates.includes(sentence));
   assert.ok(!candidates.includes("email settings"));
   const mixed = candidates.find((key) => key.startsWith("Press ⟦"));

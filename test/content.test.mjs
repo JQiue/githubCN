@@ -152,7 +152,7 @@ test("初始扫描：翻译文本并保留首尾空白，跳过用户内容与�
   mount(body, env);
 
   assert.equal(body.childNodes[0].childNodes[0].childNodes[0].childNodes[0].nodeValue, "  拉取请求 ");
-  assert.equal(body.childNodes[0].childNodes[0].childNodes[1].childNodes[0].nodeValue, "退出");
+  assert.equal(body.childNodes[0].childNodes[0].childNodes[1].childNodes[0].nodeValue, "退出登录");
   assert.equal(body.childNodes[0].childNodes[0].childNodes[1].getAttribute("title"), "设置");
   assert.equal(body.childNodes[1].childNodes[0].childNodes[0].nodeValue, "问题");
   // 用户内容、README、代码区保持原样
@@ -163,7 +163,7 @@ test("初始扫描：翻译文本并保留首尾空白，跳过用户内容与�
   assert.equal(body.childNodes[1].childNodes[3].childNodes[0].nodeValue, "Settings");
   assert.equal(body.childNodes[1].childNodes[4].childNodes[0].nodeValue, "Marketplace");
   // 表单元素
-  assert.equal(body.childNodes[2].getAttribute("placeholder"), "搜索并跳转至...");
+  assert.equal(body.childNodes[2].getAttribute("placeholder"), "搜索或跳转至…");
   assert.equal(body.childNodes[2].getAttribute("value"), "Issues");
   assert.equal(body.childNodes[3].getAttribute("placeholder"), "筛选");
   assert.equal(body.childNodes[3].childNodes[0].nodeValue, "Issues");
@@ -185,7 +185,7 @@ test("MutationObserver：增量翻译新增节点、文本变化与属性变化"
   const added = el("div", {}, [el("span", {}, ["Packages"]), el("span", { class: "markdown-body" }, ["Packages"])]);
   body.appendChild(added);
   observer.callback([{ type: "childList", addedNodes: [added] }]);
-  assert.equal(added.childNodes[0].childNodes[0].nodeValue, "包");
+  assert.equal(added.childNodes[0].childNodes[0].nodeValue, "软件包");
   assert.equal(added.childNodes[1].childNodes[0].nodeValue, "Packages");
 
   // 新增裸文本节点
@@ -241,7 +241,7 @@ test("代码编辑器与可编辑区域不被翻译（在线提交代码安全�
   assert.equal(body.childNodes[1].childNodes[0].childNodes[0].childNodes[0].nodeValue, "Settings");
   assert.equal(body.childNodes[2].childNodes[0].childNodes[0].nodeValue, "Packages");
   assert.equal(body.childNodes[3].childNodes[0].nodeValue, "Issues");
-  assert.equal(body.childNodes[4].getAttribute("placeholder"), "搜索并跳转至...");
+  assert.equal(body.childNodes[4].getAttribute("placeholder"), "搜索或跳转至…");
   assert.equal(body.childNodes[4].getAttribute("value"), "Issues");
   assert.equal(body.childNodes[5].childNodes[0].nodeValue, "市场");
 
@@ -466,8 +466,12 @@ test("状态、操作与术语偏好分别匹配，个人词条优先，暂停�
   const button = el("button", { title: "Open" }, ["Open"]);
   const nav = el("a", {}, ["Issues"]);
   const title = el("bdi", { class: "js-issue-title" }, ["Open"]);
-  mount(el("body", {}, [state, button, nav, title]), env);
+  const close = el("button", { class: "js-comment-and-button" }, ["Close"]);
+  const closeIssue = el("button", { "data-testid": "close-issue-button" }, ["Close"]);
+  mount(el("body", {}, [state, button, nav, title, close, closeIssue]), env);
   const text = (node) => node.childNodes[0].nodeValue;
+  assert.equal(text(close), "关闭");
+  assert.equal(text(closeIssue), "关闭问题");
   assert.equal(text(state), "未关闭");
   assert.equal(text(button), "打开");
   assert.equal(text(title), "Open");
