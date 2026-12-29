@@ -183,9 +183,10 @@ test("parseEntriesText 能解析内置词典文件中的全部词条", () => {
   assert.deepEqual(toPlain(core.parseEntriesText(source)), toPlain(allData));
 });
 
-test("内置词条保留分支名，统一 Actions 作业用语，避免单独翻译句子片段", () => {
+test("内置词条跳过写死分支名的提示，统一 Actions 作业用语，避免单独翻译句子片段", () => {
   const terms = new Map(allData);
-  assert.equal(terms.get("Commit directly to the main branch"), "直接提交到 main 分支");
+  assert.equal(terms.has("Commit directly to the main branch"), false);
+  assert.equal(terms.has("Your main branch isn't protected"), false);
   for (const key of ["Re-run all jobs", "Re-run failed jobs"]) {
     assert.ok(terms.get(key).includes(terms.get("Jobs")));
   }
