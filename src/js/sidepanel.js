@@ -1,6 +1,8 @@
 (function () {
   const {
     USER_DICTIONARY_KEY,
+    DISPLAY_KEY,
+    displaySettings,
     normalizeKey,
     sanitizeUserEntries,
     formatEntries,
@@ -27,6 +29,31 @@
   };
 
   let entries = [];
+  let display = displaySettings();
+  const pause = document.getElementById("pause");
+  const bilingual = document.getElementById("bilingual");
+  const displayStatus = document.getElementById("display-status");
+
+  function showDisplay(value) {
+    display = displaySettings(value);
+    pause.textContent = display.paused ? "恢复汉化" : "暂停汉化";
+    bilingual.checked = display.mode === "bilingual";
+  }
+
+  async function changeDisplay(change) {
+    try {
+      await storage.set({ [DISPLAY_KEY]: { ...display, ...change } });
+      setStatus(displayStatus, "");
+    } catch (error) {
+      showDisplay(display);
+      setStatus(displayStatus, error.message, true);
+    }
+  }
+
+  pause.addEventListener("click", () => changeDisplay({ paused: !display.paused }));
+  bilingual.addEventListener("change", () => changeDisplay({
+    mode: bilingual.checked ? "bilingual" : "chinese",
+  }));
 
   function setStatus(element, text, isError) {
     element.textContent = text || "";
@@ -94,7 +121,8 @@
   }
 
   function load() {
-    storage.get([USER_DICTIONARY_KEY], (result) => {
+    storage.get([USER_DICTIONARY_KEY, DISPLAY_KEY], (result) => {
+      showDisplay(result?.[DISPLAY_KEY]);
       entries = sanitizeUserEntries(result && result[USER_DICTIONARY_KEY]);
       render();
     });
@@ -102,7 +130,9 @@
 
   if (chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== "local" || !changes[USER_DICTIONARY_KEY]) return;
+      if (areaName !== "local") return;
+      if (changes[DISPLAY_KEY]) showDisplay(changes[DISPLAY_KEY].newValue);
+      if (!changes[USER_DICTIONARY_KEY]) return;
       entries = sanitizeUserEntries(changes[USER_DICTIONARY_KEY].newValue);
       render();
     });

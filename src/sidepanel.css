@@ -267,3 +267,20 @@ textarea:focus {
 .row-action.danger {
   color: var(--danger);
 }
+
+.display-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.display-controls label { cursor: pointer; }
+.display-controls input { vertical-align: middle; accent-color: var(--accent); }
+.status:empty { display: none; }
+kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}

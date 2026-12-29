@@ -2,6 +2,16 @@
 (function (root) {
   const USER_DICTIONARY_KEY = "userDictionary";
 
+  const DISPLAY_KEY = "interfaceDisplay";
+
+  function displaySettings(input) {
+    return {
+      mode: input?.mode === "bilingual" ? "bilingual" : "chinese",
+      paused: input?.paused === true,
+      technical: input?.technical === true,
+    };
+  }
+
   const TRANSLATABLE_ATTRIBUTES = [
     "placeholder",
     "aria-label",
@@ -165,6 +175,8 @@
 
   root.GithubCN = {
     USER_DICTIONARY_KEY,
+    DISPLAY_KEY,
+    displaySettings,
     TRANSLATABLE_ATTRIBUTES,
     normalizeKey,
     buildDictionary,

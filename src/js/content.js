@@ -2,6 +2,8 @@
 (function () {
   const {
     USER_DICTIONARY_KEY,
+    DISPLAY_KEY,
+    displaySettings,
     TRANSLATABLE_ATTRIBUTES,
     buildDictionary,
     sanitizeUserEntries,
@@ -18,6 +20,11 @@
   const EXCLUDED_SELECTOR = [
     ".markdown-body",
     ".comment-body",
+    ".js-issue-title",
+    ".markdown-title",
+    ".Link--primary[data-hovercard-type='issue']",
+    "[data-hovercard-type='pull_request']",
+    ".commit-title",
     "pre",
     "code",
     "script",
@@ -52,6 +59,17 @@
   let userEntries = [];
   let dictionary = buildDictionary(builtinEntries);
 
+  let display = displaySettings();
+  let peeking = false;
+
+  function translate(source, element) {
+    if (display.paused || peeking) return null;
+    const key = normalizeKey(source);
+    const value = dictionary.get(key);
+    if (!value) return null;
+    return display.mode === "bilingual" ? value + " (" + key + ")" : value;
+  }
+
   // 记录被我们改过的节点/属性，词典变化（新增、修改、删除个人词条）时才能准确重译或还原。
   const textRecords = new WeakMap();
   const attributeRecords = new WeakMap();
@@ -69,7 +87,7 @@
     const record = textRecords.get(node);
     // 当前值仍是上次译文 => 源文取记录的原文；否则说明页面自己更新了该节点。
     const source = record && current === record.translated ? record.original : current;
-    const translation = lookup(dictionary, source);
+    const translation = translate(source, node.parentElement);
     const desired = translation ? replacePreservingWhitespace(source, translation) : source;
 
     if (translation) {
@@ -88,7 +106,7 @@
     const records = attributeRecords.get(element);
     const record = records && records.get(name);
     const source = record && current === record.translated ? record.original : current;
-    const translation = lookup(dictionary, source);
+    const translation = translate(source, element);
     const desired = translation || source;
 
     if (translation) {
@@ -153,45 +171,30 @@
     }
   }
 
-  // 只刷新“之前被我们改过”的节点和属性：词典变化后用它来更新译文或还原英文。
-  function refreshTracked(root) {
-    if (!root) return;
-    const stack = [root];
-    while (stack.length > 0) {
-      const node = stack.pop();
-      if (node.nodeType === Node.TEXT_NODE) {
-        if (textRecords.has(node)) translateTextNode(node);
-        continue;
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) continue;
-
-      const attrMap = attributeRecords.get(node);
-      if (attrMap) {
-        for (const name of [...attrMap.keys()]) applyAttribute(node, name);
-      }
-
-      const children = node.childNodes;
-      for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
-    }
-  }
-
-  function translateAddedNode(node) {
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      translateTree(node);
-    } else if (node.nodeType === Node.TEXT_NODE) {
-      if (!isTextExcluded(node.parentElement)) translateTextNode(node);
-    }
-  }
-
   const observer = new MutationObserver((mutations) => {
+    if (display.paused || peeking) return;
+    const roots = new Set();
+    const attributes = new Set();
     for (const mutation of mutations) {
       if (mutation.type === "childList") {
-        for (const node of mutation.addedNodes) translateAddedNode(node);
+        for (const node of mutation.addedNodes) roots.add(node);
       } else if (mutation.type === "characterData") {
-        if (!isTextExcluded(mutation.target.parentElement)) translateTextNode(mutation.target);
+        roots.add(mutation.target);
       } else if (mutation.type === "attributes") {
-        if (!isExcluded(mutation.target)) translateAttributes(mutation.target);
+        attributes.add(mutation.target);
       }
+    }
+    function covered(node) {
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+        if (roots.has(parent)) return true;
+      }
+      return false;
+    }
+    for (const node of roots) {
+      if (node.isConnected !== false && !covered(node)) translateTree(node);
+    }
+    for (const node of attributes) {
+      if (!roots.has(node) && !covered(node) && !isExcluded(node)) translateAttributes(node);
     }
   });
 
@@ -208,7 +211,6 @@
     userEntries = next;
     dictionary = mergeDictionaries(builtinEntries, userEntries);
     if (document.body) {
-      refreshTracked(document.body);
       translateTree(document.body);
     }
   }
@@ -244,28 +246,51 @@
     return found ? found[1] : null;
   }
 
+  function applySettings(values) {
+    const previous = userEntries;
+    if (DISPLAY_KEY in values) display = displaySettings(values[DISPLAY_KEY]);
+    if (USER_DICTIONARY_KEY in values) setUserEntries(values[USER_DICTIONARY_KEY]);
+    if (DISPLAY_KEY in values && previous === userEntries) translateTree(document.body);
+  }
+
   function loadUserDictionary() {
     if (!localStorage) return;
-    try {
-      localStorage.get([USER_DICTIONARY_KEY], (result) => {
-        if (result && result[USER_DICTIONARY_KEY] !== undefined) {
-          setUserEntries(result[USER_DICTIONARY_KEY]);
-        }
-      });
-      if (storageApi.onChanged && storageApi.onChanged.addListener) {
-        storageApi.onChanged.addListener((changes, areaName) => {
-          if (areaName !== "local" || !changes[USER_DICTIONARY_KEY]) return;
-          setUserEntries(changes[USER_DICTIONARY_KEY].newValue);
-        });
+    localStorage.get([USER_DICTIONARY_KEY, DISPLAY_KEY], (result) => {
+      if (result) applySettings(result);
+    });
+    storageApi.onChanged?.addListener((changes, areaName) => {
+      if (areaName !== "local") return;
+      const values = {};
+      for (const key of [USER_DICTIONARY_KEY, DISPLAY_KEY]) {
+        if (changes[key]) values[key] = changes[key].newValue;
       }
-    } catch {
-      // 存储不可用时退化为仅使用内置词典
-    }
+      applySettings(values);
+    });
   }
+
+  function endPeek() {
+    if (!peeking) return;
+    peeking = false;
+    translateTree(document.body);
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.code !== "KeyG" || !event.altKey || event.ctrlKey || event.shiftKey ||
+        event.metaKey || event.repeat || event.isComposing || event.defaultPrevented ||
+        display.paused || peeking || event.target.closest?.(TEXT_EXCLUDED_SELECTOR)) return;
+    event.preventDefault();
+    peeking = true;
+    translateTree(document.body);
+  }, true);
+  document.addEventListener("keyup", (event) => {
+    if (event.code === "KeyG" || !event.altKey) endPeek();
+  }, true);
+  globalThis.addEventListener?.("blur", endPeek);
+  document.addEventListener("visibilitychange", endPeek);
 
   function start() {
     translateTree(document.body);
-    observer.observe(document.body, {
+    observer.observe(document.documentElement || document.body, {
       childList: true,
       subtree: true,
       characterData: true,
@@ -275,8 +300,17 @@
   }
 
   // GitHub 是 Turbo/pjax 单页应用：路由切换后重新扫描一遍。
+  let scheduled = false;
+  function scheduleScan() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      translateTree(document.body);
+    });
+  }
   for (const eventName of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
-    document.addEventListener(eventName, () => translateTree(document.body));
+    document.addEventListener(eventName, scheduleScan);
   }
 
   start();

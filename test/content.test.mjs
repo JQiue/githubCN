@@ -116,6 +116,7 @@ function createEnvironment() {
     Node: { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8 },
     document,
     MutationObserver: FakeMutationObserver,
+    requestAnimationFrame: (callback) => callback(),
   });
   return { context, document, observers };
 }
