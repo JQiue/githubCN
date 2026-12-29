@@ -1,6 +1,7 @@
 // GitHubCN 翻译词条：每项为「英文原文, 中文译文」。
 // 原文按整段文本精确匹配（首尾空白会被忽略，连续空白视为一个空格）。
 const allData = [
+  [`Type / to search`, `按 / 搜索`],
   [`Recent Repositories`, `最近仓库`],
   [`Search or jump to…`, `搜索并跳转至...`],
   [`Issues`, `问题`],

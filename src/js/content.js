@@ -85,15 +85,54 @@
     return Boolean(element && element.closest && element.closest(TEXT_EXCLUDED_SELECTOR));
   }
 
+  const CONTROL_SELECTOR = "button, summary, [role=button], [role=tab], [role=menuitem], nav a";
+
+  function originalText(node) {
+    const record = textRecords.get(node);
+    return record && node.nodeValue === record.translated ? record.original : node.nodeValue;
+  }
+
+  // 只合并简单的内联标签，保留按键、图标和原有节点，用于扫描和回填。
+  function labelParts(control) {
+    const parts = [];
+    const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (isTextExcluded(parent) || parent.closest("[hidden], [aria-hidden=true], [data-hovercard-type], .sr-only")) continue;
+      if (parent.closest(CONTROL_SELECTOR) !== control) continue;
+      const text = normalizeKey(originalText(node));
+      if (text) parts.push({ node, text });
+    }
+    return parts;
+  }
+
+  function combinedLabel(node) {
+    const control = node.parentElement?.closest(CONTROL_SELECTOR);
+    if (!control || !control.children?.length || control.childElementCount > 12) return null;
+    const parts = labelParts(control);
+    if (parts.length < 2 || parts.length > 6) return null;
+    const index = parts.findIndex((part) => part.node === node);
+    if (index < 0) return null;
+    const key = parts.map((part) => part.text).join(" ");
+    const translated = translate(key, control);
+    if (!translated) return null;
+    if (key === "Type / to search" && parts.length === 3 && translated.includes("/")) {
+      const slash = translated.indexOf("/");
+      return [translated.slice(0, slash).trim(), "/", translated.slice(slash + 1).trim()][index];
+    }
+    if (control.querySelector("kbd")) return null;
+    return index === 0 ? translated : "";
+  }
+
   function translateTextNode(node) {
     const current = node.nodeValue || "";
     const record = textRecords.get(node);
-    // 当前值仍是上次译文 => 源文取记录的原文；否则说明页面自己更新了该节点。
-    const source = record && current === record.translated ? record.original : current;
-    const translation = translate(source, node.parentElement);
-    const desired = translation ? replacePreservingWhitespace(source, translation) : source;
+    const source = originalText(node);
+    const translation = combinedLabel(node) ?? translate(source, node.parentElement);
+    const desired = translation === "" ? "" : replacePreservingWhitespace(source, translation);
 
-    if (translation) {
+    if (translation !== null) {
       textRecords.set(node, { original: source, translated: desired });
     } else if (record) {
       textRecords.delete(node);
@@ -292,32 +331,32 @@
   document.addEventListener("visibilitychange", endPeek);
 
   // 只在用户点击扫描时检查控件，不持久化页面内容。
-  function collectCandidates() {
+  function collectCandidates(ignored) {
+    const excluded = new Set(["github", "copilot", "github copilot", ...location.pathname.split("/").slice(1, 3)]
+      .map((key) => key.toLowerCase()));
     const keys = new Set();
     function add(value) {
       const key = normalizeKey(value);
       if (keys.size >= 80 || key.length < 3 || key.length > 80 ||
+          ignored.has(key) || excluded.has(key.toLowerCase()) ||
           !/^[A-Za-z][A-Za-z ’'.,!?…&()_-]*$/.test(key) ||
           resolveTerm(key, null, builtin, personal, display.technical)) return;
       keys.add(key);
     }
-    const controls = "button, summary, [role=button], [role=tab], [role=menuitem], nav a, input, textarea";
+    const controls = CONTROL_SELECTOR + ", input, textarea";
     for (const element of document.querySelectorAll(controls)) {
       if (keys.size >= 80) break;
       if (isExcluded(element) || !element.getClientRects().length ||
-          element.closest("[data-hovercard-type], [hidden], [aria-hidden=true], .author, .user-mention")) continue;
+          element.closest("[data-hovercard-type], [hidden], [aria-hidden=true], .author, .user-mention, [itemprop=name], .AppHeader-context")) continue;
       for (const name of ["placeholder", "title", "aria-label"]) {
         const current = element.getAttribute(name);
         const record = attributeRecords.get(element)?.get(name);
         add(record && current === record.translated ? record.original : current);
       }
       if (element.matches("input, textarea")) continue;
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (isTextExcluded(node.parentElement) || node.parentElement.closest("[hidden], [aria-hidden=true], [data-hovercard-type]")) continue;
-        const record = textRecords.get(node);
-        add(record && node.nodeValue === record.translated ? record.original : node.nodeValue);
+      const parts = labelParts(element);
+      if (parts.length <= 6 && !element.querySelector("kbd")) {
+        add(parts.map((part) => part.text).join(" "));
       }
     }
     return [...keys];
@@ -325,7 +364,7 @@
 
   globalThis.chrome?.runtime?.onMessage?.addListener((message, sender, respond) => {
     if (message?.type === "githubcn:collect" && sender.id === chrome.runtime.id) {
-      respond(collectCandidates());
+      respond(collectCandidates(new Set(message.ignored)));
     }
   });
 
