@@ -10,6 +10,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   const abbreviations = byId("abbreviations");
   const drafts = new Map();
   let terms = null;
+  let source = null;
   let known = new Map();
   let ignored = new Set();
   let active = null;
@@ -78,10 +79,39 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
     if (field) rich.focus(field);
   }
 
+  function locateButton(key) {
+    const button = iconButton("locate", "locate", "在页面中定位", key);
+    button.onclick = async () => {
+      const origin = source;
+      if (!origin) return;
+      button.disabled = true;
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.id !== origin.tabId) throw new Error("请切回扫描时的标签页");
+        const result = await chrome.tabs.sendMessage(origin.tabId, {
+          type: "githubcn:locate", scanId: origin.scanId, key,
+        }, { frameId: 0 }).catch(() => null);
+        if (origin !== source) return;
+        if (!result || result.error) throw new Error(result?.error || "页面已更新，请重新扫描");
+        setStatus(status, "");
+        const count = result.total > 1 ? result.index + "/" + result.total : "";
+        button.dataset.position = count;
+        button.title = count ? "定位下一处（" + count + "）" : "在页面中定位";
+        button.setAttribute("aria-label", button.title + " " + rich.plain(key));
+      } catch (error) {
+        if (origin === source) setStatus(status, error.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    return button;
+  }
+
   function editor(key) {
     const form = byId("editor").content.firstElementChild.cloneNode(true);
     const input = form.querySelector("input");
     const message = form.querySelector(".status");
+    form.prepend(locateButton(key));
     rich.show(form.querySelector("strong"), key);
     rich.edit(input, key, drafts.get(key) || "");
     input.oninput = () => drafts.set(key, input.value);
@@ -161,7 +191,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
         add.onclick = term.onclick;
         const ignore = iconButton("ignore", "close", "以后忽略", key);
         ignore.onclick = () => changeIgnore(key, true);
-        item.append(term, add, ignore);
+        item.append(term, locateButton(key), add, ignore);
       }
       list.append(item);
     }
@@ -174,6 +204,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   abbreviations.onchange = render;
   byId("clear-scan").onclick = () => {
     terms = null;
+    source = null;
     active = null;
     search.value = "";
     drafts.clear();
@@ -186,11 +217,13 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
     try {
       await ready;
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const scanId = crypto.randomUUID();
       const result = await chrome.tabs.sendMessage(tab.id, {
-        type: "githubcn:collect", ignored: [...ignored],
+        type: "githubcn:collect", ignored: [...ignored], scanId,
       }, { frameId: 0 });
       if (!Array.isArray(result)) throw new Error();
       list.scrollTop = 0;
+      source = { tabId: tab.id, scanId };
       terms = result;
       for (const key of drafts.keys()) if (!terms.includes(key)) drafts.delete(key);
       search.value = "";

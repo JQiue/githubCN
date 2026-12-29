@@ -545,6 +545,54 @@ try {
   assert.deepEqual(errors, []);
   console.log("OK: rich sentence scan, AI draft, inline editing, original links, keyboard reordering and restore");
 
+  await page.bringToFront();
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", `
+      <p style="margin-top:1600px" id="occurrence-a">Locate this label</p>
+      <button style="margin-top:1600px" id="occurrence-b" title="Locate this label">Locate this label</button>
+      <div style="height:1200px"></div>
+    `);
+    document.querySelector("#occurrence-b").onclick = () => { window.unwantedClick = true; };
+    window.scrollTo(0, 0);
+  });
+  await panel.evaluate(() => document.querySelector("#scan").click());
+  await panel.waitForFunction(() => document.querySelector('.term[data-key="Locate this label"]'));
+  const locate = () => panel.evaluate(() => {
+    document.querySelector('#candidates [data-action=locate][data-key="Locate this label"]').click();
+  });
+  await locate();
+  await page.waitForFunction(() => document.activeElement.id === "occurrence-a");
+  assert.ok(await page.evaluate(() => {
+    const el = document.activeElement;
+    const rect = el.getBoundingClientRect();
+    return el.getAnimations().length && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) < 3;
+  }));
+  await panel.bringToFront();
+  await panel.fill("#find", "Locate this label");
+  await panel.click("#candidates .term");
+  await panel.fill("#candidates input", "未保存草稿");
+  await page.bringToFront();
+  await locate();
+  await page.waitForFunction(() => document.activeElement.id === "occurrence-b");
+  assert.equal(await panel.inputValue("#candidates input"), "未保存草稿");
+  assert.equal(await page.getAttribute("#occurrence-a", "tabindex"), null);
+  assert.ok(await page.evaluate(() => !window.unwantedClick));
+  await panel.waitForFunction(() => document.querySelector("#candidates [data-action=locate]").dataset.position === "2/2");
+  await page.evaluate(() => {
+    const node = document.querySelector("#occurrence-a");
+    const replacement = node.cloneNode(true);
+    replacement.id = "new-occurrence";
+    node.replaceWith(replacement);
+  });
+  await locate();
+  await page.waitForFunction(() => document.activeElement.id === "new-occurrence");
+  await page.evaluate(() => history.pushState({}, "", "/settings/emails"));
+  await locate();
+  await panel.waitForFunction(() => document.querySelector("#scan-status").textContent.includes("重新扫描"));
+  await page.waitForFunction(() => !document.querySelector("#new-occurrence").hasAttribute("tabindex"));
+  assert.deepEqual(errors, []);
+  console.log("OK: locate, cycle, preserve draft, handle DOM replacement and reject stale scans");
+
 } finally {
   await context.close();
 }

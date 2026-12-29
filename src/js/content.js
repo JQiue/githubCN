@@ -413,25 +413,27 @@
   ].join(",");
 
   // 只在手动扫描时读取可见文案，候选词与翻译使用相同的原文。
-  function collectCandidates(ignored) {
+  function collectCandidates(ignored, targetKey = null) {
     const excluded = new Set(["github", "copilot", "github copilot"]);
     const [, owner, repo] = location.pathname.toLowerCase().split("/");
     if (!["settings", "account", "orgs", "notifications", "search", "features"].includes(owner)) {
       excluded.add(owner);
       excluded.add(repo);
     }
-    const keys = new Set();
+    const matches = new Set();
     const combined = new WeakSet();
     function visible(element) {
       return element.getClientRects().length && getComputedStyle(element).visibility === "visible";
     }
     function add(value, element) {
       const key = normalizeKey(value);
-      if (key.length < 3 || key.length > 500 || keys.has(key) || ignored.has(key) ||
+      if (targetKey !== null && key !== targetKey) return;
+      const match = targetKey === null ? key : element;
+      if (key.length < 3 || key.length > 500 || matches.has(match) || ignored.has(key) ||
           excluded.has(key.toLowerCase()) || !/[a-z]/i.test(key) ||
           /[\u3400-\u9fff]|https?:\/\/|\S+@\S+|^@[\w-]+$/i.test(key) ||
           resolveTerm(key, element, builtin, personal, display.technical)) return;
-      if (visible(element)) keys.add(key);
+      if (visible(element)) matches.add(match);
     }
 
     function scanText(node) {
@@ -460,12 +462,55 @@
 
     walkInterface(document.body, scanText, (element, name, source) => add(source, element), scanSentence,
       (element) => element.matches(SCAN_EXCLUDED));
-    return [...keys];
+    return [...matches];
+  }
+
+  let lastScan = null;
+  let clearHighlight = null;
+
+  function focusCandidate(element) {
+    clearHighlight?.();
+    const temporary = element.tabIndex < 0 && !element.hasAttribute("tabindex");
+    if (temporary) element.setAttribute("tabindex", "-1");
+    element.focus?.({ preventScroll: true });
+    element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+
+    // 用临时动画高亮，不修改页面样式，也不拦截链接或按钮的点击。
+    const highlight = element.animate([
+      { outline: "3px solid #0969da", outlineOffset: "3px", boxShadow: "0 0 0 6px #54aeff55" },
+      { outline: "3px solid #0969da", outlineOffset: "3px", boxShadow: "0 0 0 6px #54aeff55", offset: 0.75 },
+      { outline: "3px solid transparent", outlineOffset: "3px", boxShadow: "0 0 0 6px transparent" },
+    ], { duration: 2000 });
+    const timer = setTimeout(cleanup, 2000);
+    function cleanup() {
+      clearTimeout(timer);
+      highlight.cancel();
+      if (temporary && element.getAttribute("tabindex") === "-1") element.removeAttribute("tabindex");
+      clearHighlight = null;
+    }
+    clearHighlight = cleanup;
+  }
+
+  function locateCandidate({ scanId, key }) {
+    if (!lastScan || scanId !== lastScan.id || lastScan.route !== location.pathname + location.search) {
+      return { error: "页面已切换，请重新扫描" };
+    }
+    // GitHub 可能已重绘节点，定位时重新匹配，避免保存已脱离页面的 DOM 引用。
+    const elements = collectCandidates(new Set(), key);
+    if (!elements.length) return { error: "页面上已找不到该词条" };
+    const index = (lastScan.next.get(key) || 0) % elements.length;
+    focusCandidate(elements[index]);
+    lastScan.next.set(key, index + 1);
+    return { index: index + 1, total: elements.length };
   }
 
   globalThis.chrome?.runtime?.onMessage?.addListener((message, sender, respond) => {
-    if (message?.type === "githubcn:collect" && sender.id === chrome.runtime.id) {
+    if (sender.id !== chrome.runtime.id) return;
+    if (message?.type === "githubcn:collect") {
+      lastScan = { id: message.scanId, route: location.pathname + location.search, next: new Map() };
       respond(collectCandidates(new Set(message.ignored)));
+    } else if (message?.type === "githubcn:locate" && typeof message.key === "string") {
+      respond(locateCandidate(message));
     }
   });
 

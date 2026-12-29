@@ -155,7 +155,11 @@ li { gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 li > div, .term { flex: 1; min-width: 0; }
 .term { justify-content: flex-start; text-align: left; color: var(--text); font-size: 14px; }
 .term:hover { color: var(--blue); background: transparent; }
-li:hover .icon:first-of-type, li:hover [data-action=translate] { color: var(--blue); }
+li:hover .icon:first-of-type, li:hover [data-action=translate], [data-action=locate]:hover { color: var(--blue); }
+[data-action=locate] { flex-direction: column; gap: 0; }
+[data-action=locate]::after { content: attr(data-position); font: 10px/1.1 "Segoe UI", sans-serif; }
+#candidates form > [data-action=locate] { float: right; margin: -5px -5px 3px 6px; }
+#candidates form > strong { min-height: 23px; }
 #list li { padding: 11px 0; }
 .entry-value { margin-top: 2px; color: var(--muted); font-size: 13px; }
 form { padding: 12px; background: var(--tint); border: 1px solid var(--blue); border-radius: 8px; margin-top: 12px; width: 100%; }
