@@ -353,6 +353,33 @@ test("个人词库：加载时覆盖内置词条，并随存储变化更新与�
   assert.equal(marketplace.childNodes[0].nodeValue, "市场");
 });
 
+test("小窗写入失败时保留原词条和页面译文，仍可重试", async () => {
+  const env = createEnvironment();
+  const fake = createFakeChrome([["Issues", "议题"]]);
+  env.context.chrome = fake.api;
+  let ui;
+  env.context.GithubCNUI = { create(options) { ui = options; } };
+  const label = el("span", {}, ["Issues"]);
+  mount(el("body", {}, [label]), env);
+  const local = fake.api.storage.local;
+  const originalSet = local.set;
+  local.set = (_, callback) => {
+    fake.api.runtime.lastError = { message: "quota" };
+    callback();
+    fake.api.runtime.lastError = null;
+  };
+  await assert.rejects(ui.saveEntry("Issues", "工单"), /quota/);
+  assert.equal(ui.getUserEntry("Issues"), "议题");
+  assert.equal(label.childNodes[0].nodeValue, "议题");
+  local.set = () => Promise.reject(new Error("unavailable"));
+  await assert.rejects(ui.deleteEntry("Issues"), /unavailable/);
+  assert.equal(ui.getUserEntry("Issues"), "议题");
+  assert.equal(label.childNodes[0].nodeValue, "议题");
+  local.set = originalSet;
+  await ui.saveEntry("Issues", "工单");
+  assert.equal(label.childNodes[0].nodeValue, "工单");
+});
+
 test("小窗回调：保存/删除个人词条立即生效并持久化到 storage", async () => {
   const env = createEnvironment();
   const fake = createFakeChrome();

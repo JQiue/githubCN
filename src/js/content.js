@@ -201,7 +201,11 @@
   const localStorage = storageApi && storageApi.local ? storageApi.local : null;
 
   function setUserEntries(entries) {
-    userEntries = sanitizeUserEntries(entries);
+    const next = sanitizeUserEntries(entries);
+    // 本地写入与 onChanged 可能先后通知同一次变更，避免重复扫描页面。
+    if (next.length === userEntries.length &&
+        next.every(([key, value], i) => key === userEntries[i][0] && value === userEntries[i][1])) return;
+    userEntries = next;
     dictionary = mergeDictionaries(builtinEntries, userEntries);
     if (document.body) {
       refreshTracked(document.body);
@@ -209,37 +213,29 @@
     }
   }
 
-  function persistUserEntries() {
-    if (!localStorage) return Promise.resolve();
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (!settled) {
-          settled = true;
-          resolve();
-        }
-      };
-      try {
-        const maybePromise = localStorage.set({ [USER_DICTIONARY_KEY]: userEntries }, finish);
-        if (maybePromise && typeof maybePromise.then === "function") {
-          maybePromise.then(finish, finish);
-        }
-      } catch {
-        finish();
-      }
+  async function persistUserEntries(next) {
+    if (!localStorage) throw new Error("个人词库存储不可用");
+    const previous = userEntries;
+    await new Promise((resolve, reject) => {
+      const pending = localStorage.set({ [USER_DICTIONARY_KEY]: next }, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message || String(error)));
+        else resolve();
+      });
+      if (pending && typeof pending.then === "function") pending.then(resolve, reject);
     });
+    // 写入期间若已收到存储更新，以 onChanged 的内容为准。
+    if (userEntries === previous) setUserEntries(next);
   }
 
   function saveUserEntry(key, value) {
     const next = sanitizeUserEntries([...userEntries, [key, value]]);
-    setUserEntries(next);
-    return persistUserEntries();
+    return persistUserEntries(next);
   }
 
   function deleteUserEntry(key) {
     const normalized = normalizeKey(key);
-    setUserEntries(userEntries.filter(([k]) => k !== normalized));
-    return persistUserEntries();
+    return persistUserEntries(userEntries.filter(([k]) => k !== normalized));
   }
 
   function getUserEntry(key) {

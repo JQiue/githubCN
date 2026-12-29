@@ -35,22 +35,47 @@ const MAX_TEXT_LENGTH = 500;
 const activeContentRequests = new Map();
 
 function storageGet(keys) {
-  return new Promise((resolve) => {
-    try {
-      chrome.storage.local.get(keys, (result) => resolve(result || {}));
-    } catch {
-      resolve({});
-    }
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(keys, (result) => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve(result || {});
+    });
   });
 }
 
 function storageSet(items) {
-  return new Promise((resolve) => {
-    try {
-      chrome.storage.local.set(items, () => resolve());
-    } catch {
-      resolve();
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set(items, () => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
+    });
+  });
+}
+
+// 只串行化缓存的读改写，允许模型请求并行执行。
+let cacheQueue = Promise.resolve();
+let cacheGeneration = 0;
+
+function enqueueCacheChange(change) {
+  const task = cacheQueue.then(change);
+  cacheQueue = task.catch(() => {});
+  return task;
+}
+
+function saveTranslations(key, entries, generation, limit) {
+  return enqueueCacheChange(async () => {
+    if (generation !== cacheGeneration || !entries.length) return;
+    const stored = await storageGet([key]);
+    let cache = stored[key];
+    let timestamp = Date.now();
+    for (const [id, value] of entries) {
+      cache = mergeCacheEntry(cache, id, value, timestamp++, limit);
     }
+    await storageSet({ [key]: cache });
+  }).catch(() => {
+    // 缓存不可用时仍返回已取得的译文。
   });
 }
 
@@ -136,6 +161,7 @@ async function requestSuggestion(settings, text) {
 }
 
 async function handleSuggest(rawText) {
+  const generation = cacheGeneration;
   const text = normalizeKey(rawText);
   if (!text) return { ok: false, error: "原文为空" };
   if (text.length > MAX_TEXT_LENGTH) {
@@ -162,8 +188,7 @@ async function handleSuggest(rawText) {
   const result = await requestSuggestion(settings, text);
   if (!result.ok) return result;
 
-  const nextCache = mergeCacheEntry(cache, cacheKey, result.translation, Date.now());
-  await storageSet({ [LLM_CACHE_KEY]: nextCache });
+  await saveTranslations(LLM_CACHE_KEY, [[cacheKey, result.translation]], generation);
   return { ok: true, translation: result.translation, cached: false };
 }
 
@@ -240,6 +265,7 @@ async function requestReadmeTranslation(settings, blocks, requestId) {
 }
 
 async function handleReadmeTranslate(rawBlocks, requestId) {
+  const generation = cacheGeneration;
   if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
     return { ok: false, error: "没有可翻译的内容" };
   }
@@ -277,7 +303,7 @@ async function handleReadmeTranslate(rawBlocks, requestId) {
   }
 
   const rawCache = stored[LLM_README_CACHE_KEY];
-  let cache = rawCache && typeof rawCache === "object" && !Array.isArray(rawCache) ? { ...rawCache } : {};
+  const cache = rawCache && typeof rawCache === "object" && !Array.isArray(rawCache) ? rawCache : {};
   const translations = {};
   const uncached = [];
 
@@ -308,14 +334,14 @@ async function handleReadmeTranslate(rawBlocks, requestId) {
       return { ok: true, translations, warning: result.error };
     }
 
-    let timestamp = Date.now();
+    const entries = [];
     for (const block of uncached) {
       const value = result.translations[block.id];
       if (!value) continue;
       translations[block.id] = value;
-      cache = mergeCacheEntry(cache, block.cacheKey, value, timestamp++, 1000);
+      entries.push([block.cacheKey, value]);
     }
-    await storageSet({ [LLM_README_CACHE_KEY]: cache });
+    await saveTranslations(LLM_README_CACHE_KEY, entries, generation, 1000);
   }
 
   return { ok: true, translations };
@@ -346,6 +372,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "githubcn:open-panel") {
     openDictionaryPanel(sender, sendResponse);
+    return true;
+  }
+
+  if (message.type === "githubcn:clear-cache") {
+    cacheGeneration++;
+    enqueueCacheChange(() => storageSet({ [LLM_CACHE_KEY]: {}, [LLM_README_CACHE_KEY]: {} }))
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
 

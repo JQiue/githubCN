@@ -7,7 +7,7 @@
   } = globalThis.GithubCNLLM;
 
   const LLM_SETTINGS_KEY = "llmSettings";
-  const LLM_CACHE_KEY = "llmCache";
+  const CACHE_KEYS = ["llmCache", "llmReadmeCache"];
 
   const storage = chrome.storage.local;
   const els = {
@@ -25,15 +25,17 @@
   };
 
   let llmSettings = normalizeLlmSettings(null);
-  let llmCache = {};
+  const cacheCounts = new Map();
 
   function setStatus(text, isError) {
     els.llmStatus.textContent = text || "";
     els.llmStatus.classList.toggle("error", Boolean(isError));
   }
 
-  function renderLlmCacheCount() {
-    els.llmCacheCount.textContent = String(Object.keys(llmCache).length);
+  function updateCacheCount(key, cache) {
+    const valid = cache && typeof cache === "object" && !Array.isArray(cache);
+    cacheCounts.set(key, valid ? Object.keys(cache).length : 0);
+    els.llmCacheCount.textContent = String([...cacheCounts.values()].reduce((a, b) => a + b, 0));
   }
 
   function fillLlmForm(settings) {
@@ -45,12 +47,10 @@
   }
 
   function load() {
-    storage.get([LLM_SETTINGS_KEY, LLM_CACHE_KEY], (result) => {
+    storage.get([LLM_SETTINGS_KEY, ...CACHE_KEYS], (result) => {
       llmSettings = normalizeLlmSettings(result && result[LLM_SETTINGS_KEY]);
       fillLlmForm(llmSettings);
-      const rawCache = result && result[LLM_CACHE_KEY];
-      llmCache = rawCache && typeof rawCache === "object" && !Array.isArray(rawCache) ? rawCache : {};
-      renderLlmCacheCount();
+      for (const key of CACHE_KEYS) updateCacheCount(key, result && result[key]);
     });
   }
 
@@ -60,10 +60,8 @@
       if (changes[LLM_SETTINGS_KEY]) {
         llmSettings = normalizeLlmSettings(changes[LLM_SETTINGS_KEY].newValue);
       }
-      if (changes[LLM_CACHE_KEY]) {
-        const rawCache = changes[LLM_CACHE_KEY].newValue;
-        llmCache = rawCache && typeof rawCache === "object" && !Array.isArray(rawCache) ? rawCache : {};
-        renderLlmCacheCount();
+      for (const key of CACHE_KEYS) {
+        if (changes[key]) updateCacheCount(key, changes[key].newValue);
       }
     });
   }
@@ -177,15 +175,8 @@
 
   els.llmClearCache.addEventListener("click", async () => {
     try {
-      await new Promise((resolve, reject) => {
-        storage.set({ [LLM_CACHE_KEY]: {} }, () => {
-          const error = chrome.runtime.lastError;
-          if (error) reject(new Error(error.message || String(error)));
-          else resolve();
-        });
-      });
-      llmCache = {};
-      renderLlmCacheCount();
+      const result = await chrome.runtime.sendMessage({ type: "githubcn:clear-cache" });
+      if (!result?.ok) throw new Error(result?.error || "扩展后台没有响应");
       setStatus("已清除 LLM 翻译缓存", false);
     } catch (error) {
       setStatus(`清除缓存失败：${error.message}`, true);

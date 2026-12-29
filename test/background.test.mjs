@@ -125,6 +125,7 @@ function loadBackground({
 
   return {
     send,
+    chrome,
     fetchCalls,
     data,
     sidePanelState,
@@ -132,6 +133,72 @@ function loadBackground({
     getOptionsOpened: () => optionsOpened,
   };
 }
+
+for (const readme of [false, true]) {
+  const key = readme ? "llmReadmeCache" : "llmCache";
+  test(`${key} 并发翻译后两条结果均能命中缓存`, async () => {
+    const env = loadBackground({
+      settings: ENABLED_SETTINGS,
+      fetchImpl: async () => {
+        const content = JSON.stringify(readme ? { translations: { 0: "部署" } } : { translated: "部署" });
+        return jsonResponse(200, { choices: [{ message: { content } }] });
+      },
+    });
+    const translate = (text) => env.send(readme
+      ? { type: "githubcn:readme-translate", blocks: [{ id: "0", text }] }
+      : { type: "githubcn:llm-suggest", text });
+    const texts = ["Deployments", "Deploy"];
+    const results = await Promise.all(texts.map(translate));
+    assert.ok(results.every((result) => result.ok));
+    assert.equal(Object.keys(env.data[key]).length, 2);
+    await Promise.all(texts.map(translate));
+    assert.equal(env.fetchCalls.length, 2);
+  });
+}
+
+test("清除两类缓存后，在途请求仍返回译文但不会重新写入", async () => {
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const env = loadBackground({
+    settings: ENABLED_SETTINGS,
+    cache: { old: { value: "旧词条" } },
+    extraStorage: { llmReadmeCache: { old: { value: "旧正文" } } },
+    fetchImpl: () => pending,
+  });
+  const message = { type: "githubcn:llm-suggest", text: "Deploy" };
+  const request = env.send(message);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(env.fetchCalls.length, 1);
+  const result = await env.send({ type: "githubcn:clear-cache" });
+  finish(jsonResponse(200, { choices: [{ message: { content: '{"translated":"部署"}' } }] }));
+  assert.equal(result.ok, true);
+  assert.equal((await request).translation, "部署");
+  assert.deepEqual(toPlain(env.data.llmCache), {});
+  assert.deepEqual(toPlain(env.data.llmReadmeCache), {});
+  assert.equal((await env.send(message)).cached, false);
+  assert.equal((await env.send(message)).cached, true);
+});
+
+test("缓存写入失败不丢失译文，清理失败可见，后续写入能恢复", async () => {
+  const env = loadBackground({
+    settings: ENABLED_SETTINGS,
+    fetchImpl: () => jsonResponse(200, { choices: [{ message: { content: '{"translated":"部署"}' } }] }),
+  });
+  const local = env.chrome.storage.local;
+  const originalSet = local.set;
+  local.set = (_, callback) => {
+    env.chrome.runtime.lastError = { message: "quota" };
+    callback();
+    delete env.chrome.runtime.lastError;
+  };
+  const message = { type: "githubcn:llm-suggest", text: "Deploy" };
+  assert.equal((await env.send(message)).translation, "部署");
+  const result = await env.send({ type: "githubcn:clear-cache" });
+  assert.deepEqual(toPlain(result), { ok: false, error: "quota" });
+  local.set = originalSet;
+  assert.equal((await env.send(message)).cached, false);
+  assert.equal((await env.send(message)).cached, true);
+});
 
 test("未启用或配置不完整时不发请求", async () => {
   const disabled = loadBackground({ settings: { ...ENABLED_SETTINGS, enabled: false } });
