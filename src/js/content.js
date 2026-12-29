@@ -17,6 +17,9 @@
   // 注意：header / nav / dialog / popover 不排除，否则顶栏、仓库 Tab、确认弹窗都无法翻译。
   // textarea / input 不放进这里，因为它们的 placeholder 仍需要翻译；文本节点通过 isTextExcluded 排除。
   const EXCLUDED_SELECTOR = [
+    "head",
+    ".githubcn-content-dock",
+    "#githubcn-translator-root",
     ".markdown-body",
     ".comment-body",
     ".js-issue-title",
@@ -277,7 +280,7 @@
   document.addEventListener("keydown", (event) => {
     if (event.code !== "KeyG" || !event.altKey || event.ctrlKey || event.shiftKey ||
         event.metaKey || event.repeat || event.isComposing || event.defaultPrevented ||
-        display.paused || peeking || event.target.closest?.(TEXT_EXCLUDED_SELECTOR)) return;
+        display.paused || peeking || event.target.closest?.("textarea, input, select, [contenteditable], [role=textbox], #githubcn-translator-root")) return;
     event.preventDefault();
     peeking = true;
     translateTree(document.body);

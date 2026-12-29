@@ -327,6 +327,7 @@
       }
     }
     dock.hidden = !shouldShowDock(item);
+    dock.style.display = dock.hidden ? "none" : "flex";
     positionDock(item);
   }
 
@@ -749,7 +750,7 @@
     }
     if (document.body) {
       const observer = new MutationObserver(scheduleScan);
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
     }
   }
 
