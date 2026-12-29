@@ -5,6 +5,7 @@
   "scripts": {
     "check": "node scripts/check-translations.mjs",
     "test": "node --test",
+    "test:browser": "node scripts/browser-check.mjs",
     "package": "node scripts/package.mjs"
   },
   "keywords": [],
@@ -13,5 +14,8 @@
   "type": "module",
   "dependencies": {
     "compressing": "^1.6.2"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
   }
 }
