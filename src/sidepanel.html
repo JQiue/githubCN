@@ -7,99 +7,126 @@
     <script src="js/translations.js" defer></script>
     <script src="js/core.js" defer></script>
     <script src="js/sync.js" defer></script>
+    <script src="js/review.js" defer></script>
     <script src="js/sidepanel.js" defer></script>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
-    <main class="panel">
-      <header class="panel-header">
-        <h1>个人词库</h1>
-        <div class="header-actions">
-          <span id="count" class="badge">0</span>
-          <button id="open-settings" class="link-btn" type="button">设置</button>
+    <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="search" viewBox="0 0 20 20"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></symbol>
+      <symbol id="plus" viewBox="0 0 20 20"><path d="M3 10h14M10 3v14"/></symbol>
+      <symbol id="close" viewBox="0 0 20 20"><path d="M4 4l12 12M16 4 4 16"/></symbol>
+      <symbol id="edit" viewBox="0 0 20 20"><path d="m3 13 11-11 4 4L7 17l-5 1zM12 4l4 4"/></symbol>
+      <symbol id="delete" viewBox="0 0 20 20"><path d="M2 5h16M7 5V2h6v3M4 5l1 13h10l1-13M8 9v5m4-5v5"/></symbol>
+      <symbol id="focus" viewBox="0 0 20 20"><path d="M2 7V3h4m8 0h4v4m0 6v4h-4M6 17H2v-4M2 10h16"/></symbol>
+      <symbol id="spark" viewBox="0 0 20 20"><path d="M8 4q1 7 7 7-6 0-7 7-1-7-7-7 6 0 7-7ZM16 1v6m-3-3h6"/></symbol>
+      <symbol id="gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="m8 2 4 0 .6 2 2 .9 2-.6 2 3.4-1.6 1.5v1.6l1.6 1.5-2 3.4-2-.6-2 .9-.6 2H8l-.6-2-2-.9-2 .6-2-3.4L3 10.8V9.2L1.4 7.7l2-3.4 2 .6 2-.9Z"/></symbol>
+    </svg>
+    <header>
+      <div class="bar">
+        <h1><span class="brand" aria-hidden="true">译</span>GithubCN</h1>
+        <button id="open-settings" class="icon" title="LLM 设置" aria-label="LLM 设置"><svg><use href="#gear"/></svg></button>
+      </div>
+      <div class="modes" role="group" aria-label="界面显示">
+        <button id="chinese">中文</button>
+        <button id="bilingual">双语</button>
+        <button id="pause" title="暂停界面汉化">原文</button>
+      </div>
+      <div class="bar hint">
+        <label><input id="technical" type="checkbox">保留 Issue / PR</label>
+        <span><kbd>Alt</kbd> + <kbd>G</kbd> 看原文</span>
+      </div>
+      <p class="status" id="display-status" role="status"></p>
+      <nav role="tablist" aria-label="词库工具">
+        <button role="tab" id="tab-library" aria-controls="library" aria-selected="true">个人词库 <span id="count">0</span></button>
+        <button role="tab" id="tab-pending" aria-controls="pending" aria-selected="false">待翻译 <span id="remaining">0</span></button>
+        <button role="tab" id="tab-tools" aria-controls="tools" aria-selected="false">更多</button>
+      </nav>
+    </header>
+    <main>
+      <section id="library" role="tabpanel" aria-labelledby="tab-library">
+        <div class="bar">
+          <label class="search"><svg><use href="#search"/></svg><input type="search" id="filter" placeholder="搜索原文或译文" aria-label="搜索个人词库"></label>
+          <button id="new" class="btn-primary"><svg><use href="#plus"/></svg>新增</button>
         </div>
-      </header>
-
-      <section class="section" aria-label="界面翻译">
-        <div class="panel-header">
-          <h2>界面翻译</h2>
-          <button id="pause" type="button" class="btn">暂停汉化</button>
-        </div>
-        <div class="display-controls">
-          <label><input id="bilingual" type="checkbox" /> 中英双语</label>
-          <label><input id="technical" type="checkbox" /> 保留 Issue / PR 等术语</label>
-        </div>
-        <p class="muted">在 GitHub 按住 <kbd>Alt</kbd> + <kbd>G</kbd> 查看原文</p>
-        <p class="status" id="display-status" role="status"></p>
-      </section>
-
-      <section class="section">
-        <form id="add-form" class="add-form" autocomplete="off">
-          <label class="field">
-            <span>英文原文</span>
-            <input id="add-key" type="text" placeholder="Actions" spellcheck="false" />
-          </label>
-          <label class="field">
-            <span>中文译文</span>
-            <input id="add-value" type="text" placeholder="操作" spellcheck="false" />
-          </label>
-          <button type="submit" class="btn btn-primary">保存词条</button>
+        <form id="add-form" autocomplete="off" hidden>
+          <label>英文原文<input id="add-key" type="text" placeholder="Actions" spellcheck="false" required></label>
+          <label>中文译文<input id="add-value" type="text" placeholder="操作" required></label>
+          <div class="actions"><button id="cancel-add" type="button">取消</button><button class="btn-primary">保存词条</button></div>
         </form>
-        <p id="add-status" class="status" role="status" aria-live="polite"></p>
+        <p id="add-status" class="status" role="status"></p>
+        <p id="empty" class="empty"></p>
+        <ul id="list"></ul>
       </section>
-
-      <details class="section">
-        <summary>收集未翻译词条</summary>
-        <p class="muted">仅扫描当前 GitHub 页的界面控件。点击候选词填写译文，保存前请排除私人信息。</p>
-        <div class="actions">
-          <button type="button" class="btn" id="scan">扫描当前页</button>
-          <button type="button" class="btn" id="clear-scan">清空</button>
+      <section id="pending" role="tabpanel" aria-labelledby="tab-pending" hidden>
+        <div class="bar">
+          <button id="scan" class="btn-primary"><svg><use href="#focus"/></svg>扫描当前页</button>
+          <button id="clear-scan" class="link" disabled>清空</button>
         </div>
         <p class="status" id="scan-status" role="status"></p>
-        <div id="candidates" class="actions"></div>
-      </details>
-
-      <section class="section">
-        <p id="empty" class="muted">暂无个人词条</p>
-        <ul id="list" class="entry-list"></ul>
+        <label class="search"><svg><use href="#search"/></svg><input type="search" id="find" placeholder="搜索候选词" aria-label="搜索候选词"></label>
+        <div class="bar hint">
+          <span id="progress" role="status"></span>
+          <label><input id="abbreviations" type="checkbox">显示缩写</label>
+        </div>
+        <p class="empty" id="scan-empty">扫描 GitHub 页面，查找未翻译的控件。</p>
+        <ul id="candidates"></ul>
+        <template id="editor">
+          <form autocomplete="off">
+            <strong></strong>
+            <input type="text" placeholder="输入中文译文" aria-label="中文译文" required>
+            <div class="actions">
+              <button type="button" class="suggest link" title="将此原文发送到已配置的模型"><svg><use href="#spark"/></svg>AI 建议</button>
+              <button type="button" class="cancel">取消</button>
+              <button class="btn-primary" title="Enter 保存并继续">保存</button>
+            </div>
+            <p class="key-hint">Enter 保存并继续 · Esc 取消</p>
+            <p class="status" role="status"></p>
+          </form>
+        </template>
       </section>
-
-      <section class="section">
-        <h2>贡献词条</h2>
-        <p class="muted" id="contribution-summary"></p>
-        <div class="actions">
-          <button id="copy-new" type="button" class="btn">仅复制新增词条</button>
+      <section id="tools" role="tabpanel" aria-labelledby="tab-tools" hidden>
+        <details>
+          <summary>忽略词库 <span id="ignored-count">0</span></summary>
+          <p class="muted">忽略的原文保存在本机，恢复后可重新扫描。</p>
+          <p id="ignore-status" class="status" role="status"></p>
+          <ul id="ignored"></ul>
+        </details>
+        <div class="section">
+          <h2>贡献词条</h2>
+          <p class="muted" id="contribution-summary"></p>
+          <div class="actions">
+            <button id="copy-new" type="button" class="btn">仅复制新增词条</button>
+          </div>
+          <p id="contribution-status" class="status" role="status"></p>
         </div>
-        <p id="contribution-status" class="status" role="status"></p>
-      </section>
-
-      <details class="section">
-        <summary>跨设备同步</summary>
-        <p class="muted">手动上传个人词条到浏览器账号，覆盖上次备份。需开启浏览器同步。取回时保留本机同名词条。</p>
-        <div class="actions">
-          <button type="button" class="btn" id="upload">上传词库</button>
-          <button type="button" class="btn" id="pull">取回并合并</button>
-          <button type="button" class="btn btn-danger" id="remove-sync">删除同步备份</button>
-        </div>
-        <p id="sync-status" class="status" role="status"></p>
-      </details>
-
-      <section class="section">
-        <h2>导入 / 导出</h2>
-        <div class="actions">
-          <button id="copy-snippet" type="button" class="btn">复制词条代码</button>
-          <button id="copy-json" type="button" class="btn">复制 JSON</button>
-          <button id="download-json" type="button" class="btn">下载 JSON</button>
-        </div>
-        <label class="field field-wide">
-          <span>导入（JSON 或词条代码）</span>
-          <textarea id="import-text" rows="3" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
-        </label>
-        <div class="actions">
-          <button id="import-merge" type="button" class="btn btn-primary">合并导入</button>
-          <button id="import-replace" type="button" class="btn btn-danger">替换全部</button>
-        </div>
-        <p id="io-status" class="status" role="status" aria-live="polite"></p>
+        <details>
+          <summary>跨设备同步</summary>
+          <p class="muted">手动上传个人词条到浏览器账号，覆盖上次备份。需开启浏览器同步。取回时保留本机同名词条。</p>
+          <div class="actions">
+            <button type="button" class="btn" id="upload">上传词库</button>
+            <button type="button" class="btn" id="pull">取回并合并</button>
+            <button type="button" class="btn btn-danger" id="remove-sync">删除同步备份</button>
+          </div>
+          <p id="sync-status" class="status" role="status"></p>
+        </details>
+        <details>
+          <summary>导入 / 导出</summary>
+          <div class="actions">
+            <button id="copy-snippet" type="button" class="btn">复制词条代码</button>
+            <button id="copy-json" type="button" class="btn">复制 JSON</button>
+            <button id="download-json" type="button" class="btn">下载 JSON</button>
+          </div>
+          <label class="field field-wide">
+            <span>导入（JSON 或词条代码）</span>
+            <textarea id="import-text" rows="3" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
+          </label>
+          <div class="actions">
+            <button id="import-merge" type="button" class="btn btn-primary">合并导入</button>
+            <button id="import-replace" type="button" class="btn btn-danger">替换全部</button>
+          </div>
+          <p id="io-status" class="status" role="status" aria-live="polite"></p>
+        </details>
       </section>
     </main>
   </body>

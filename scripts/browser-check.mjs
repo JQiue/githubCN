@@ -24,12 +24,18 @@ try {
       <nav><a id="actions-tab" href="/org/repo/actions">Actions</a></nav>
       <button id="open" title="Open">Open</button><span class="State">Open</span>
       <button id="unknown">Inspect timeline</button><input placeholder="Settings" value="Issues">
+      <button id="shortcut">Type <kbd>/</kbd> to search</button>
+      <nav><a href="/org">org</a><a href="/org/repo">repo</a><a>Copilot</a></nav>
+      <button>OIDC</button><button id="split"><span>Interaction</span> limits</button>
+      <button>Code review limits</button><button>Policy insights</button><button>Webhooks</button>
+      <button>Internet access</button><button>Advanced Security</button>
       <code>Issues</code><div contenteditable>Settings</div>
       <article style="padding:50px" class="markdown-body"><p>Use <code>npm</code> now.</p><button>Secret label</button></article>
       <article style="padding:50px" class="markdown-body"><p>Another comment.</p></article>
     </body>`,
   }));
   await page.goto("https://github.com/org/repo");
+  await panel.setViewportSize({ width: 360, height: 790 });
   assert.equal(await page.locator(".githubcn-content-dock").isVisible(), false, "LLM 未开启时隐藏按钮");
   const check = (selector, value) => page.waitForFunction(
     ([css, expected]) => document.querySelector(css)?.textContent === expected, [selector, value]
@@ -47,7 +53,7 @@ try {
   await page.keyboard.up("g");
   await page.keyboard.up("Alt");
   await check("#open", "打开");
-  await panel.check("#bilingual");
+  await panel.click("#bilingual");
   await check("#open", "打开 (Open)");
   await panel.click("#pause");
   await check("#open", "Open");
@@ -58,9 +64,9 @@ try {
     document.body.append(el);
   });
   await check("#later", "Issues");
-  await panel.click("#pause");
+  await panel.click("#bilingual");
   await check("#later", "问题 (Issues)");
-  await panel.uncheck("#bilingual");
+  await panel.click("#chinese");
   await panel.check("#technical");
   await check("#later", "Issues");
   await panel.uncheck("#technical");
@@ -68,18 +74,43 @@ try {
   console.log("OK: display, temporary original, dynamic nodes and exclusions");
 
   // 侧边栏在测试环境以扩展页打开，保持 GitHub 标签页为活动页。
-  await panel.locator("summary").first().click();
+  await check("#shortcut", "按 / 搜索");
+  await check("#shortcut kbd", "/");
+  await panel.click("#tab-pending");
   await page.bringToFront();
   await panel.evaluate(() => document.querySelector("#scan").click());
-  await panel.locator("#candidates button", { hasText: "Inspect timeline" }).click();
-  assert.deepEqual(await panel.locator("#candidates button").allTextContents(), ["Inspect timeline"]);
-  await panel.fill("#add-value", "查看时间线");
-  if (process.env.CAPTURE_PANEL === "1") {
-    await panel.setViewportSize({ width: 360, height: 800 });
-    await panel.screenshot({ path: "docs/sidepanel.png", fullPage: true });
-  }
-  await panel.click("#add-form button");
+  await panel.locator(".term").first().waitFor();
+  await panel.bringToFront();
+  const labels = panel.locator(".term");
+  const names = await labels.allTextContents();
+  assert.deepEqual(names, ["Inspect timeline", "Interaction limits", "Code review limits",
+    "Policy insights", "Webhooks", "Internet access", "Advanced Security"]);
+  await panel.check("#abbreviations");
+  await panel.getByText("OIDC", { exact: true }).waitFor();
+  await panel.uncheck("#abbreviations");
+  await panel.fill("#find", "review");
+  assert.deepEqual(await labels.allTextContents(), ["Code review limits"]);
+  await panel.fill("#find", "");
+  await panel.locator("[data-action=ignore]").last().click();
+  await panel.waitForFunction(() => document.querySelector("#remaining").textContent === "6");
+  await panel.click("#tab-tools");
+  await panel.locator("summary").first().click();
+  await panel.click("#ignored button");
+  await panel.click("#tab-pending");
+  await panel.waitForFunction(() => document.querySelector("#remaining").textContent === "7");
+  await panel.getByText("Inspect timeline", { exact: true }).click();
+  await panel.fill("#candidates input", "查看时间线");
+  await panel.press("#candidates input", "Enter");
   await check("#unknown", "查看时间线");
+  await panel.waitForFunction(() => document.activeElement === document.querySelector("#candidates input"));
+  await panel.fill("#candidates input", "互动限制");
+  await panel.press("#candidates input", "Escape");
+  await panel.waitForSelector("#candidates input", { state: "detached" });
+  await panel.click("#tab-library");
+  await panel.fill("#filter", "时间线");
+  assert.equal(await panel.locator("#list li").count(), 1);
+  await panel.fill("#filter", "");
+  await panel.click("#tab-tools");
   assert.match(await panel.textContent("#contribution-summary"), /可新增 1 条/);
   await panel.evaluate(() => {
     navigator.clipboard.writeText = async (text) => { window.copied = text; };
@@ -90,8 +121,10 @@ try {
   panel.on("dialog", (dialog) => dialog.accept());
   await panel.click("#upload");
   await panel.getByText("已写入浏览器同步存储").waitFor();
+  await panel.click("#tab-library");
   await panel.click("[data-action=delete]");
   await check("#unknown", "Inspect timeline");
+  await panel.click("#tab-tools");
   await panel.click("#pull");
   await check("#unknown", "查看时间线");
   await panel.click("#remove-sync");
@@ -128,7 +161,11 @@ try {
   await worker.evaluate(async () => {
     chrome.permissions.contains = (_, callback) => callback(true);
     globalThis.fetch = async (_, init) => {
-      const { blocks } = JSON.parse(JSON.parse(init.body).messages[1].content);
+      const prompt = JSON.parse(init.body).messages[1].content;
+      if (prompt === "Interaction limits") {
+        return Response.json({ choices: [{ message: { content: '{"translated":"互动限制"}' } }] });
+      }
+      const { blocks } = JSON.parse(prompt);
       const translations = {};
       for (const { id, text } of blocks) {
         if (text.includes("Wait here")) {
@@ -141,6 +178,38 @@ try {
     };
     await chrome.storage.local.set({ llmSettings: { enabled: true, model: "local", endpoint: "https://example.invalid/v1" } });
   });
+  await panel.bringToFront();
+  await panel.click("#tab-pending");
+  await panel.getByText("Interaction limits", { exact: true }).click();
+  await panel.click(".suggest");
+  await panel.waitForFunction(() => document.querySelector("#candidates input").value === "互动限制");
+  await check("#split", "Interaction limits");
+  await panel.setViewportSize({ width: 280, height: 600 });
+  assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await panel.setViewportSize({ width: 360, height: 740 });
+  await panel.evaluate(() => scrollTo(0, 0));
+  if (process.env.CAPTURE_PANEL === "1") {
+    await panel.screenshot({ path: "docs/sidepanel.png", fullPage: true });
+    await panel.emulateMedia({ colorScheme: "dark" });
+    await panel.screenshot({ path: "docs/sidepanel-dark.png", fullPage: true });
+    await panel.emulateMedia({ colorScheme: "light" });
+  }
+  await panel.click("#candidates .btn-primary");
+  await check("#split", "互动限制");
+  await panel.click("#pause");
+  await check("#split", "Interaction limits");
+  await panel.click("#chinese");
+  await check("#split", "互动限制");
+  await panel.click("#tab-library");
+  await panel.click("#new");
+  await panel.fill("#add-key", "Deployment rules");
+  await panel.fill("#add-value", "部署规则");
+  await panel.click("#add-form .btn-primary");
+  await panel.getByText("部署规则", { exact: true }).waitFor();
+  if (process.env.CAPTURE_PANEL === "1") {
+    await panel.screenshot({ path: "docs/library.png", fullPage: true });
+  }
+  console.log("OK: model suggestion, narrow layout, split control translation and manual entry");
   const article = page.locator("article").first();
   await page.bringToFront();
   await article.hover();
@@ -169,7 +238,7 @@ try {
   console.log("OK: README markup, restore, Turbo navigation, comments and cancellation");
   const options = await context.newPage();
   await options.goto("chrome-extension://" + base + "/options.html");
-  await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "2");
+  await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "3");
   await options.click("#llm-clear-cache");
   await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "0");
   assert.deepEqual(errors, []);

@@ -49,7 +49,7 @@ test("manifest 2.1.0：侧边栏、设置页、权限与引用文件完整", () 
 
   for (const page of ["options.html", "sidepanel.html"]) {
     const html = fs.readFileSync(path.join(srcDir, page), "utf8");
-    for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+    for (const match of html.matchAll(/(?:src|href)="(?!#)([^"]+)"/g)) {
       assert.equal(fs.existsSync(path.join(srcDir, match[1])), true, `${page} references missing ${match[1]}`);
     }
   }
@@ -60,7 +60,7 @@ test("manifest 2.1.0：侧边栏、设置页、权限与引用文件完整", () 
   assert.equal(optionsHtml.includes('id="llm-form"'), true);
 
   const sidepanelHtml = fs.readFileSync(path.join(srcDir, "sidepanel.html"), "utf8");
-  assert.match(sidepanelHtml, /<h1>个人词库<\/h1>/);
+  assert.match(sidepanelHtml, /id="tab-library"[^>]*>个人词库/);
   for (const id of ["add-form", "add-key", "add-value", "count", "empty", "list", "copy-snippet", "copy-json", "download-json", "import-text", "import-merge", "import-replace"]) {
     assert.equal(sidepanelHtml.includes(`id="${id}"`), true, `sidepanel.html missing #${id}`);
   }

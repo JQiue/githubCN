@@ -34,95 +34,129 @@
   function additions() {
     return entries.filter(([key]) => key.length >= 3 && !builtin.has(key));
   }
+  const byId = (id) => document.getElementById(id);
+  const tabs = [...document.querySelectorAll("[role=tab]")];
+  function activate(selected) {
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.setAttribute("aria-selected", active);
+      tab.tabIndex = active ? 0 : -1;
+      byId(tab.getAttribute("aria-controls")).hidden = !active;
+    }
+    window.scrollTo(0, 0);
+  }
+  tabs.forEach((tab, index) => {
+    tab.onclick = () => activate(tab);
+    tab.onkeydown = (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1)
+        : tabs[(index + step + tabs.length) % tabs.length];
+      activate(next);
+      next.focus();
+    };
+  });
+  activate(tabs[0]);
+
   let display = displaySettings();
-  const pause = document.getElementById("pause");
-  const bilingual = document.getElementById("bilingual");
-  const technical = document.getElementById("technical");
-  const displayStatus = document.getElementById("display-status");
+  const technical = byId("technical");
+  const modes = [...document.querySelectorAll(".modes button")];
 
   function showDisplay(value) {
     display = displaySettings(value);
-    pause.textContent = display.paused ? "恢复汉化" : "暂停汉化";
     technical.checked = display.technical;
-    bilingual.checked = display.mode === "bilingual";
+    for (const button of modes) {
+      button.setAttribute("aria-pressed", button.id === (display.paused ? "pause" : display.mode));
+    }
   }
 
   async function changeDisplay(change) {
     try {
       await storage.set({ [DISPLAY_KEY]: { ...display, ...change } });
-      setStatus(displayStatus, "");
+      setStatus(byId("display-status"), "");
     } catch (error) {
       showDisplay(display);
-      setStatus(displayStatus, error.message, true);
+      setStatus(byId("display-status"), error.message, true);
     }
   }
 
-  technical.addEventListener("change", () => changeDisplay({ technical: technical.checked }));
-  pause.addEventListener("click", () => changeDisplay({ paused: !display.paused }));
-  bilingual.addEventListener("change", () => changeDisplay({
-    mode: bilingual.checked ? "bilingual" : "chinese",
-  }));
+  technical.onchange = () => changeDisplay({ technical: technical.checked });
+  for (const button of modes) {
+    button.onclick = () => changeDisplay(button.id === "pause"
+      ? { paused: true } : { paused: false, mode: button.id });
+  }
 
   function setStatus(element, text, isError) {
     element.textContent = text || "";
     element.classList.toggle("error", Boolean(isError));
   }
 
-  function makeEntryRow(key, value) {
-    const item = document.createElement("li");
-    item.className = "entry";
-
-    const textBox = document.createElement("div");
-    textBox.className = "entry-text";
-    const keyLine = document.createElement("div");
-    keyLine.className = "entry-key";
-    keyLine.textContent = key;
-    const valueLine = document.createElement("div");
-    valueLine.className = "entry-value";
-    valueLine.textContent = value;
-    textBox.appendChild(keyLine);
-    textBox.appendChild(valueLine);
-
-    const actions = document.createElement("div");
-    actions.className = "entry-actions";
-
-    const editButton = document.createElement("button");
-    editButton.type = "button";
-    editButton.className = "row-action";
-    editButton.dataset.action = "edit";
-    editButton.dataset.key = key;
-    editButton.textContent = "编辑";
-
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "row-action danger";
-    deleteButton.dataset.action = "delete";
-    deleteButton.dataset.key = key;
-    deleteButton.textContent = "删除";
-
-    actions.appendChild(editButton);
-    actions.appendChild(deleteButton);
-    item.appendChild(textBox);
-    item.appendChild(actions);
-    return item;
+  function iconButton(action, icon, label, key) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon" + (icon === "delete" ? " danger" : "");
+    button.dataset.action = action;
+    button.dataset.key = key;
+    button.title = label;
+    button.setAttribute("aria-label", label + " " + key);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS(svg.namespaceURI, "use");
+    use.setAttribute("href", "#" + icon);
+    svg.append(use);
+    button.append(svg);
+    return button;
   }
+
+  function showLibrary() {
+    const query = byId("filter").value.trim().toLowerCase();
+    els.list.replaceChildren();
+    for (const [key, value] of entries) {
+      if (![key, value].some((text) => text.toLowerCase().includes(query))) continue;
+      const item = document.createElement("li");
+      const text = document.createElement("div");
+      const translation = document.createElement("div");
+      translation.className = "entry-value";
+      translation.textContent = value;
+      text.append(key, translation);
+      item.append(text, iconButton("edit", "edit", "编辑", key), iconButton("delete", "delete", "删除", key));
+      els.list.append(item);
+    }
+    els.empty.hidden = !!els.list.childElementCount || !els.addForm.hidden;
+    els.empty.textContent = query ? "没有匹配的词条" : "暂无个人词条。点击「新增」或前往「待翻译」扫描页面。";
+  }
+
+  byId("filter").oninput = showLibrary;
+  function editEntry(key, value) {
+    els.addForm.hidden = false;
+    els.addKey.value = key;
+    els.addKey.readOnly = !!key;
+    els.addValue.value = value;
+    els.empty.hidden = true;
+    setStatus(els.addStatus, "");
+    (key ? els.addValue : els.addKey).focus();
+  }
+  function closeEntry() {
+    els.addForm.hidden = true;
+    setStatus(els.addStatus, "");
+    showLibrary();
+  }
+  byId("new").onclick = () => editEntry("", "");
+  byId("cancel-add").onclick = closeEntry;
+  els.addForm.onkeydown = (event) => {
+    if (event.key === "Escape" && !event.isComposing) closeEntry();
+  };
 
   function render() {
     const added = additions().length;
     const overrides = entries.filter(([key]) => builtin.has(key)).length;
-    document.getElementById("contribution-summary").textContent =
+    byId("contribution-summary").textContent =
       "可新增 " + added + " 条，已内置 " + overrides + " 条，过短 " +
       (entries.length - added - overrides) + " 条。复制后请检查内容，再提交 PR。";
-    document.getElementById("copy-new").disabled = !added;
-    for (const button of document.querySelectorAll("#candidates button")) {
-      if (entries.some(([key]) => key === button.textContent)) button.remove();
-    }
+    byId("copy-new").disabled = !added;
     els.count.textContent = String(entries.length);
-    els.empty.hidden = entries.length > 0;
-    els.list.textContent = "";
-    for (const [key, value] of entries) {
-      els.list.appendChild(makeEntryRow(key, value));
-    }
+    showLibrary();
+    review.update(entries);
   }
 
   async function persist(nextEntries) {
@@ -171,8 +205,8 @@
     const existed = entries.some(([existingKey]) => existingKey === key);
     try {
       await persist([...entries, [key, value]]);
-      els.addKey.value = "";
-      els.addValue.value = "";
+      byId("filter").value = "";
+      closeEntry();
       setStatus(els.addStatus, existed ? "已更新词条" : "已保存词条", false);
     } catch (error) {
       setStatus(els.addStatus, `保存失败：${error.message}`, true);
@@ -180,23 +214,21 @@
   });
 
   els.list.addEventListener("click", async (event) => {
-    const target = event.target;
+    const target = event.target.closest("button");
     if (!target || !target.dataset || !target.dataset.action) return;
     const key = target.dataset.key;
 
     if (target.dataset.action === "edit") {
       const found = entries.find(([existingKey]) => existingKey === key);
       if (!found) return;
-      els.addKey.value = found[0];
-      els.addValue.value = found[1];
-      setStatus(els.addStatus, "修改后点击保存词条", false);
-      els.addValue.focus();
+      editEntry(...found);
       return;
     }
 
     if (target.dataset.action === "delete") {
       try {
         await persist(entries.filter(([existingKey]) => existingKey !== key));
+        if (els.addKey.value === key) closeEntry();
       } catch (error) {
         setStatus(els.addStatus, `删除失败：${error.message}`, true);
       }
@@ -294,34 +326,10 @@
     setStatus(els.ioStatus, `已下载 ${entries.length} 条`, false);
   });
 
-  const candidates = document.getElementById("candidates");
-  const scanStatus = document.getElementById("scan-status");
-  document.getElementById("clear-scan").onclick = () => {
-    candidates.replaceChildren();
-    setStatus(scanStatus, "");
-  };
-
-  document.getElementById("scan").onclick = async () => {
-    candidates.replaceChildren();
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const keys = await chrome.tabs.sendMessage(tab.id, { type: "githubcn:collect" }, { frameId: 0 });
-      for (const key of keys) {
-        const button = document.createElement("button");
-        button.className = "btn";
-        button.textContent = key;
-        button.onclick = () => {
-          els.addKey.value = key;
-          els.addValue.value = "";
-          els.addValue.focus();
-        };
-        candidates.append(button);
-      }
-      setStatus(scanStatus, keys.length ? "点击下方候选词开始翻译" : "未找到候选词");
-    } catch {
-      setStatus(scanStatus, "请在 GitHub 页面打开侧边栏，刷新页面后重试", true);
-    }
-  };
+  const review = globalThis.GithubCNReview({
+    byId, iconButton, setStatus,
+    save: (key, value) => persist([...entries, [key, value]]),
+  });
 
   document.getElementById("copy-new").onclick = async () => {
     const rows = additions();
