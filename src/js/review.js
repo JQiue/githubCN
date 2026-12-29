@@ -154,7 +154,10 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggest
     }
   }
 
-  search.oninput = render;
+  search.oninput = () => {
+    render();
+    list.scrollTop = 0;
+  };
   abbreviations.onchange = render;
   byId("clear-scan").onclick = () => {
     terms = null;
@@ -174,6 +177,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggest
         type: "githubcn:collect", ignored: [...ignored],
       }, { frameId: 0 });
       if (!Array.isArray(result)) throw new Error();
+      list.scrollTop = 0;
       terms = result;
       for (const key of drafts.keys()) if (!terms.includes(key)) drafts.delete(key);
       search.value = "";

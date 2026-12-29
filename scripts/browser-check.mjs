@@ -278,8 +278,84 @@ try {
   await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "4");
   await options.click("#llm-clear-cache");
   await options.waitForFunction(() => document.querySelector("#llm-cache-count").textContent === "0");
-  assert.deepEqual(errors, []);
   console.log("OK: settings cache count and clear");
+
+  // 长原文、连续英文字符、连续中文都不能把滚动区域扩到整个侧边栏。
+  await panel.bringToFront();
+  await panel.click("#cancel-add");
+  await panel.setViewportSize({ width: 280, height: 600 });
+  await worker.evaluate(() => chrome.storage.local.set({
+    userDictionary: Array.from({ length: 20 }, (_, i) => [
+      i + " " + (i % 2 ? "Long label ".repeat(16) : "W".repeat(160)),
+      "中文翻译".repeat(32),
+    ]),
+  }));
+  await panel.waitForFunction(() => document.querySelectorAll("#list li").length === 20);
+
+  async function checkListScroll(selector) {
+    const layout = await panel.locator(selector).evaluate((list) => {
+      const root = document.documentElement;
+      const section = list.closest("[role=tabpanel]");
+      const toolbar = section.querySelector(".bar, summary");
+      const before = toolbar.getBoundingClientRect().top;
+      list.scrollTop = list.scrollHeight;
+      return {
+        pageOverflow: [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight],
+        listOverflowX: list.scrollWidth - list.clientWidth,
+        panelOverflow: section.scrollHeight - section.clientHeight,
+        scrolled: list.scrollTop > 0,
+        toolbarFixed: toolbar.getBoundingClientRect().top === before,
+        lastVisible: list.lastElementChild.getBoundingClientRect().bottom <= innerHeight,
+      };
+    });
+    assert.deepEqual(layout, {
+      pageOverflow: [0, 0], listOverflowX: 0, panelOverflow: 0, scrolled: true, toolbarFixed: true, lastVisible: true,
+    });
+  }
+  await checkListScroll("#list");
+  await panel.locator("#list [data-action=edit]").last().click();
+  await panel.locator("#add-value").waitFor();
+  await panel.setViewportSize({ width: 280, height: 420 });
+  await panel.locator("#add-form .btn-primary").scrollIntoViewIfNeeded();
+  assert.ok(await panel.evaluate(() => {
+    const save = document.querySelector("#add-form .btn-primary").getBoundingClientRect();
+    return save.bottom <= innerHeight && document.documentElement.scrollHeight === innerHeight;
+  }));
+  await panel.click("#cancel-add");
+  await panel.setViewportSize({ width: 280, height: 600 });
+  await panel.fill("#filter", "中文");
+  assert.equal(await panel.locator("#list").evaluate((list) => list.scrollTop), 0);
+  await page.evaluate(() => {
+    for (const letter of "abcdefghijklmnop") {
+      const button = document.createElement("button");
+      button.textContent = "Long" + letter.repeat(74);
+      document.body.append(button);
+    }
+  });
+  await panel.click("#tab-pending");
+  await page.bringToFront();
+  await panel.evaluate(() => document.querySelector("#scan").click());
+  await panel.waitForFunction(() => document.querySelectorAll("#candidates li").length >= 16);
+  await panel.bringToFront();
+  await checkListScroll("#candidates");
+  await panel.locator(".term").last().click();
+  await checkListScroll("#candidates");
+  assert.deepEqual(errors, []);
+  await worker.evaluate(() => chrome.storage.local.set({
+    ignoredTerms: Array.from({ length: 40 }, (_, i) => "Ignored" + "K".repeat(72) + i),
+  }));
+  await panel.click("#tab-tools");
+  await panel.evaluate(() => {
+    for (const details of document.querySelectorAll("#tools details")) {
+      details.open = !!details.querySelector("#ignored");
+    }
+  });
+  await panel.waitForFunction(() => document.querySelectorAll("#ignored li").length === 40);
+  await checkListScroll("#ignored");
+  await panel.locator("#ignored button").last().click();
+  await panel.waitForFunction(() => document.querySelectorAll("#ignored li").length === 39);
+  await checkListScroll("#ignored");
+  console.log("OK: long entries wrap and all three lists scroll independently");
 } finally {
   await context.close();
 }

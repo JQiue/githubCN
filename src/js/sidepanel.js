@@ -43,7 +43,6 @@
       tab.tabIndex = active ? 0 : -1;
       byId(tab.getAttribute("aria-controls")).hidden = !active;
     }
-    window.scrollTo(0, 0);
   }
   tabs.forEach((tab, index) => {
     tab.onclick = () => activate(tab);
@@ -164,7 +163,10 @@
     els.empty.textContent = query ? "没有匹配的词条" : "暂无个人词条。点击「新增」或前往「待翻译」扫描页面。";
   }
 
-  byId("filter").oninput = showLibrary;
+  byId("filter").oninput = () => {
+    showLibrary();
+    els.list.scrollTop = 0;
+  };
   function editEntry(key, value) {
     resetSuggestion();
     els.addForm.hidden = false;

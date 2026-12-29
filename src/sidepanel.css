@@ -32,6 +32,9 @@
 [hidden], .symbols, .status:empty { display: none !important; }
 body {
   margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   color: var(--text);
   background: var(--bg);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -84,7 +87,54 @@ nav { display: flex; align-items: stretch; justify-content: space-between; margi
 nav button { border: none; background: transparent; border-radius: 0; padding: 9px 6px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 nav [aria-selected=true] { font-weight: 600; border-color: #fd8c73; }
 nav span, summary span { font: 500 12px/18px "Segoe UI",sans-serif; background: var(--hover); border-radius: 99px; padding: 0 6px; }
-main { padding: 16px var(--pad); }
+/* 让列表占用工具栏下方的剩余高度，避免词条数量改变页面高度。 */
+main { min-height: 0; }
+[role=tabpanel] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 16px var(--pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+[role=tabpanel] > :not(ul) { flex: none; }
+#list, #candidates, #ignored {
+  min-height: min(72px, 15dvh, 100%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline: 3px;
+  margin-inline: -3px;
+}
+#list li, #candidates li, #ignored li { align-items: flex-start; }
+#list li > div, #ignored li > div, .term, li form {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#list li > div { padding-top: 4px; }
+#ignored button { flex: none; }
+li form { margin-block: 4px; }
+/* “更多”中为其他工具留出空间，超长的忽略词库仅在列表内滚动。 */
+#ignored { max-height: 38dvh; }
+ul:empty { display: none; }
+@supports selector(details::details-content) {
+  #tools:not(:has(details[open]:not(:first-child))) > details:first-child[open],
+  #tools:not(:has(details[open]:not(:first-child))) > details:first-child[open]::details-content {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  #tools > details:has(#ignored) :is(summary, p) { flex: none; }
+}
+@media (max-height: 540px) {
+  #add-form { max-height: 42dvh; overflow: auto; }
+}
+@media (max-height: 360px) {
+  header { max-height: 40dvh; overflow: auto; }
+  nav { margin-top: 0; }
+}
 .search { position: relative; display: block; min-width: 110px; flex: 1; }
 .search svg { position: absolute; left: 10px; top: 9px; color: var(--muted); }
 input:not([type=checkbox]), textarea { background: var(--bg); width: 100%; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
@@ -111,7 +161,6 @@ li:hover .icon:first-of-type, li:hover [data-action=translate] { color: var(--bl
 .entry-value { margin-top: 2px; color: var(--muted); font-size: 13px; }
 form { padding: 12px; background: var(--tint); border: 1px solid var(--blue); border-radius: 8px; margin-top: 12px; width: 100%; }
 form strong { display: block; margin-bottom: 9px; }
-li form { margin: 2px 0; }
 form label, .field { display: block; font-size: 13px; margin-bottom: 8px; }
 form label input, textarea { margin-top: 4px; }
 .actions { flex-wrap: wrap; gap: 7px; margin-top: 10px; }
@@ -120,7 +169,7 @@ form .actions { justify-content: flex-end; }
 .status { margin-top: 7px; color: var(--green); }
 .status.error { color: var(--danger); }
 .empty { text-align: center; padding: 48px 10px; color: var(--muted); font-size: 13px; }
-#tools { margin-top: -14px; }
+#tools { padding-top: 2px; }
 details, .section { padding: 15px 0; border-bottom: 1px solid var(--line); }
 summary, h2 { font-size: 14px; font-weight: 600; }
 summary { cursor: pointer; }
