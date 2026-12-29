@@ -7,8 +7,7 @@
     TRANSLATABLE_ATTRIBUTES,
     buildDictionary,
     sanitizeUserEntries,
-    mergeDictionaries,
-    lookup,
+    resolveTerm,
     replacePreservingWhitespace,
     isTranslatableInputValue,
     normalizeKey,
@@ -57,7 +56,8 @@
 
   const builtinEntries = typeof allData === "undefined" ? [] : allData;
   let userEntries = [];
-  let dictionary = buildDictionary(builtinEntries);
+  const builtin = buildDictionary(builtinEntries);
+  let personal = new Map();
 
   let display = displaySettings();
   let peeking = false;
@@ -65,8 +65,8 @@
   function translate(source, element) {
     if (display.paused || peeking) return null;
     const key = normalizeKey(source);
-    const value = dictionary.get(key);
-    if (!value) return null;
+    const value = resolveTerm(key, element, builtin, personal, display.technical);
+    if (!value || value === key) return null;
     return display.mode === "bilingual" ? value + " (" + key + ")" : value;
   }
 
@@ -209,7 +209,7 @@
     if (next.length === userEntries.length &&
         next.every(([key, value], i) => key === userEntries[i][0] && value === userEntries[i][1])) return;
     userEntries = next;
-    dictionary = mergeDictionaries(builtinEntries, userEntries);
+    personal = new Map(userEntries);
     if (document.body) {
       translateTree(document.body);
     }
@@ -350,7 +350,7 @@
     globalThis.GithubCNUI.create({
       isExcluded,
       getUserEntry,
-      getCurrentTranslation: (key) => lookup(dictionary, key),
+      getCurrentTranslation: (key) => resolveTerm(normalizeKey(key), null, builtin, personal, display.technical),
       saveEntry: saveUserEntry,
       deleteEntry: deleteUserEntry,
       getLlmSuggestion,

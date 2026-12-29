@@ -32,11 +32,13 @@
   let display = displaySettings();
   const pause = document.getElementById("pause");
   const bilingual = document.getElementById("bilingual");
+  const technical = document.getElementById("technical");
   const displayStatus = document.getElementById("display-status");
 
   function showDisplay(value) {
     display = displaySettings(value);
     pause.textContent = display.paused ? "恢复汉化" : "暂停汉化";
+    technical.checked = display.technical;
     bilingual.checked = display.mode === "bilingual";
   }
 
@@ -50,6 +52,7 @@
     }
   }
 
+  technical.addEventListener("change", () => changeDisplay({ technical: technical.checked }));
   pause.addEventListener("click", () => changeDisplay({ paused: !display.paused }));
   bilingual.addEventListener("change", () => changeDisplay({
     mode: bilingual.checked ? "bilingual" : "chinese",

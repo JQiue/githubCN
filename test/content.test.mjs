@@ -123,7 +123,7 @@ function createEnvironment() {
 
 function mount(body, environment) {
   environment.document.body = body;
-  for (const file of ["src/js/core.js", "src/js/translations.js", "src/js/content.js"]) {
+  for (const file of ["src/js/core.js", "src/js/rules.js", "src/js/translations.js", "src/js/content.js"]) {
     const filePath = path.join(root, file);
     vm.runInContext(fs.readFileSync(filePath, "utf8"), environment.context, { filename: filePath });
   }
@@ -273,7 +273,7 @@ test("Turbo/pjax 路由事件触发整页重新扫描", () => {
   // 模拟 Turbo 直接替换文本且未经过 MutationObserver 的情况
   span.childNodes[0].nodeValue = "Following";
   env.document.dispatch("turbo:load");
-  assert.equal(span.childNodes[0].nodeValue, "关注者");
+  assert.equal(span.childNodes[0].nodeValue, "正在关注");
   env.document.dispatch("pjax:end");
   span.childNodes[0].nodeValue = "Discussions";
   env.document.dispatch("pjax:end");
@@ -456,4 +456,31 @@ test("个人词条同样作用于属性翻译，删除后还原", async () => {
 
   await uiOptions.deleteEntry("Find a repository…");
   assert.equal(input.getAttribute("placeholder"), "查找仓库");
+});
+
+test("状态、操作与术语偏好分别匹配，个人词条优先，暂停能恢复原文", () => {
+  const env = createEnvironment();
+  const fake = createFakeChrome();
+  env.context.chrome = fake.api;
+  const state = el("span", { class: "State" }, ["Open"]);
+  const button = el("button", { title: "Open" }, ["Open"]);
+  const nav = el("a", {}, ["Issues"]);
+  const title = el("bdi", { class: "js-issue-title" }, ["Open"]);
+  mount(el("body", {}, [state, button, nav, title]), env);
+  const text = (node) => node.childNodes[0].nodeValue;
+  assert.equal(text(state), "未关闭");
+  assert.equal(text(button), "打开");
+  assert.equal(text(title), "Open");
+  fake.fireChange({ interfaceDisplay: { newValue: { mode: "bilingual", technical: true } } });
+  assert.equal(text(state), "未关闭 (Open)");
+  assert.equal(button.getAttribute("title"), "打开 (Open)");
+  assert.equal(text(nav), "Issues");
+  fake.fireChange({ userDictionary: { newValue: [["Open", "开启"], ["Issues", "工单"]] } });
+  assert.equal(text(state), "开启 (Open)");
+  assert.equal(text(nav), "工单 (Issues)");
+  fake.fireChange({ interfaceDisplay: { newValue: { paused: true } } });
+  assert.equal(text(state), "Open");
+  assert.equal(button.getAttribute("title"), "Open");
+  fake.fireChange({ interfaceDisplay: { newValue: {} } });
+  assert.equal(text(state), "开启");
 });
