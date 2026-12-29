@@ -28,7 +28,12 @@
     ioStatus: document.getElementById("io-status"),
   };
 
+  const builtin = new Map(allData);
   let entries = [];
+
+  function additions() {
+    return entries.filter(([key]) => key.length >= 3 && !builtin.has(key));
+  }
   let display = displaySettings();
   const pause = document.getElementById("pause");
   const bilingual = document.getElementById("bilingual");
@@ -103,6 +108,15 @@
   }
 
   function render() {
+    const added = additions().length;
+    const overrides = entries.filter(([key]) => builtin.has(key)).length;
+    document.getElementById("contribution-summary").textContent =
+      "可新增 " + added + " 条，已内置 " + overrides + " 条，过短 " +
+      (entries.length - added - overrides) + " 条。复制后请检查内容，再提交 PR。";
+    document.getElementById("copy-new").disabled = !added;
+    for (const button of document.querySelectorAll("#candidates button")) {
+      if (entries.some(([key]) => key === button.textContent)) button.remove();
+    }
     els.count.textContent = String(entries.length);
     els.empty.hidden = entries.length > 0;
     els.list.textContent = "";
@@ -111,16 +125,11 @@
     }
   }
 
-  function persist(nextEntries) {
-    entries = sanitizeUserEntries(nextEntries);
+  async function persist(nextEntries) {
+    const next = sanitizeUserEntries(nextEntries);
+    await storage.set({ [USER_DICTIONARY_KEY]: next });
+    entries = next;
     render();
-    return new Promise((resolve, reject) => {
-      storage.set({ [USER_DICTIONARY_KEY]: entries }, () => {
-        const error = chrome.runtime.lastError;
-        if (error) reject(new Error(error.message || String(error)));
-        else resolve();
-      });
-    });
   }
 
   function load() {
@@ -284,6 +293,70 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setStatus(els.ioStatus, `已下载 ${entries.length} 条`, false);
   });
+
+  const candidates = document.getElementById("candidates");
+  const scanStatus = document.getElementById("scan-status");
+  document.getElementById("clear-scan").onclick = () => {
+    candidates.replaceChildren();
+    setStatus(scanStatus, "");
+  };
+
+  document.getElementById("scan").onclick = async () => {
+    candidates.replaceChildren();
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const keys = await chrome.tabs.sendMessage(tab.id, { type: "githubcn:collect" }, { frameId: 0 });
+      for (const key of keys) {
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = key;
+        button.onclick = () => {
+          els.addKey.value = key;
+          els.addValue.value = "";
+          els.addValue.focus();
+        };
+        candidates.append(button);
+      }
+      setStatus(scanStatus, keys.length ? "点击下方候选词开始翻译" : "未找到候选词");
+    } catch {
+      setStatus(scanStatus, "请在 GitHub 页面打开侧边栏，刷新页面后重试", true);
+    }
+  };
+
+  document.getElementById("copy-new").onclick = async () => {
+    const rows = additions();
+    if (!rows.length) return;
+    const ok = await copyText(formatEntries(rows) + "\n");
+    setStatus(document.getElementById("contribution-status"),
+      ok ? "已复制 " + rows.length + " 条新增词条代码" : "复制失败", !ok);
+  };
+
+  const syncStatus = document.getElementById("sync-status");
+  for (const id of ["upload", "pull", "remove-sync"]) {
+    document.getElementById(id).onclick = async () => {
+      try {
+        const sync = globalThis.GithubCNSync;
+        if (id === "upload") {
+          if (!entries.length) throw new Error("暂无个人词条");
+          if (!confirm("将全部个人词条交给浏览器同步并覆盖已有备份？")) return;
+          await sync.upload(chrome.storage.sync, entries);
+          setStatus(syncStatus, "已写入浏览器同步存储");
+        } else if (id === "pull") {
+          const remote = await sync.download(chrome.storage.sync);
+          const merged = sanitizeUserEntries([...remote, ...entries]);
+          const added = merged.length - entries.length;
+          if (added) await persist(merged);
+          setStatus(syncStatus, "已合并，新增 " + added + " 条");
+        } else {
+          if (!confirm("删除浏览器同步备份？本机词条将保留。")) return;
+          await sync.clear(chrome.storage.sync);
+          setStatus(syncStatus, "已删除同步备份");
+        }
+      } catch (error) {
+        setStatus(syncStatus, error.message, true);
+      }
+    };
+  }
 
   load();
 })();

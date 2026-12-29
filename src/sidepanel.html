@@ -4,7 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GithubCN 个人词库</title>
+    <script src="js/translations.js" defer></script>
     <script src="js/core.js" defer></script>
+    <script src="js/sync.js" defer></script>
     <script src="js/sidepanel.js" defer></script>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
@@ -46,10 +48,41 @@
         <p id="add-status" class="status" role="status" aria-live="polite"></p>
       </section>
 
+      <details class="section">
+        <summary>收集未翻译词条</summary>
+        <p class="muted">仅扫描当前 GitHub 页的界面控件。点击候选词填写译文，保存前请排除私人信息。</p>
+        <div class="actions">
+          <button type="button" class="btn" id="scan">扫描当前页</button>
+          <button type="button" class="btn" id="clear-scan">清空</button>
+        </div>
+        <p class="status" id="scan-status" role="status"></p>
+        <div id="candidates" class="actions"></div>
+      </details>
+
       <section class="section">
         <p id="empty" class="muted">暂无个人词条</p>
         <ul id="list" class="entry-list"></ul>
       </section>
+
+      <section class="section">
+        <h2>贡献词条</h2>
+        <p class="muted" id="contribution-summary"></p>
+        <div class="actions">
+          <button id="copy-new" type="button" class="btn">仅复制新增词条</button>
+        </div>
+        <p id="contribution-status" class="status" role="status"></p>
+      </section>
+
+      <details class="section">
+        <summary>跨设备同步</summary>
+        <p class="muted">手动上传个人词条到浏览器账号，覆盖上次备份。需开启浏览器同步。取回时保留本机同名词条。</p>
+        <div class="actions">
+          <button type="button" class="btn" id="upload">上传词库</button>
+          <button type="button" class="btn" id="pull">取回并合并</button>
+          <button type="button" class="btn btn-danger" id="remove-sync">删除同步备份</button>
+        </div>
+        <p id="sync-status" class="status" role="status"></p>
+      </details>
 
       <section class="section">
         <h2>导入 / 导出</h2>

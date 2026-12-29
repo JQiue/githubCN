@@ -288,6 +288,44 @@
   globalThis.addEventListener?.("blur", endPeek);
   document.addEventListener("visibilitychange", endPeek);
 
+  // 只在用户点击扫描时检查控件，不持久化页面内容。
+  function collectCandidates() {
+    const keys = new Set();
+    function add(value) {
+      const key = normalizeKey(value);
+      if (keys.size >= 80 || key.length < 3 || key.length > 80 ||
+          !/^[A-Za-z][A-Za-z ’'.,!?…&()_-]*$/.test(key) ||
+          resolveTerm(key, null, builtin, personal, display.technical)) return;
+      keys.add(key);
+    }
+    const controls = "button, summary, [role=button], [role=tab], [role=menuitem], nav a, input, textarea";
+    for (const element of document.querySelectorAll(controls)) {
+      if (keys.size >= 80) break;
+      if (isExcluded(element) || !element.getClientRects().length ||
+          element.closest("[data-hovercard-type], [hidden], [aria-hidden=true], .author, .user-mention")) continue;
+      for (const name of ["placeholder", "title", "aria-label"]) {
+        const current = element.getAttribute(name);
+        const record = attributeRecords.get(element)?.get(name);
+        add(record && current === record.translated ? record.original : current);
+      }
+      if (element.matches("input, textarea")) continue;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (isTextExcluded(node.parentElement) || node.parentElement.closest("[hidden], [aria-hidden=true], [data-hovercard-type]")) continue;
+        const record = textRecords.get(node);
+        add(record && node.nodeValue === record.translated ? record.original : node.nodeValue);
+      }
+    }
+    return [...keys];
+  }
+
+  globalThis.chrome?.runtime?.onMessage?.addListener((message, sender, respond) => {
+    if (message?.type === "githubcn:collect" && sender.id === chrome.runtime.id) {
+      respond(collectCandidates());
+    }
+  });
+
   function start() {
     translateTree(document.body);
     observer.observe(document.documentElement || document.body, {

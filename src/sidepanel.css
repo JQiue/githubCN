@@ -284,3 +284,10 @@ kbd {
   border-radius: 4px;
   background: var(--bg);
 }
+
+summary { font-weight: 600; cursor: pointer; }
+details[open] summary { margin-bottom: 8px; }
+.panel-header h2 { margin: 0; }
+#candidates, .entry-list { max-height: 36vh; overflow: auto; }
+#candidates button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.entry-list:empty, #candidates:empty { display: none; }
