@@ -102,7 +102,7 @@ function hasHostPermission(endpoint) {
 async function requestSuggestion(settings, text) {
   const granted = await hasHostPermission(settings.endpoint);
   if (!granted) {
-    return { ok: false, error: "尚未授权访问该接口域名，请到「管理词库 → LLM 设置」重新保存并授权" };
+    return { ok: false, error: "尚未授权访问该域名，请在 LLM 设置中重新保存并授权" };
   }
 
   let request;
@@ -165,7 +165,7 @@ async function handleSuggest(rawText) {
   const text = normalizeKey(rawText);
   if (!text) return { ok: false, error: "原文为空" };
   if (text.length > MAX_TEXT_LENGTH) {
-    return { ok: false, error: "文本过长，LLM 建议仅适合界面短文案" };
+    return { ok: false, error: "原文不能超过 500 个字符" };
   }
 
   const local = globalThis.GithubCNGlossary.exact(text);
@@ -174,10 +174,10 @@ async function handleSuggest(rawText) {
   const stored = await storageGet([LLM_SETTINGS_KEY, LLM_CACHE_KEY]);
   const settings = normalizeSettings(stored[LLM_SETTINGS_KEY]);
   if (!settings.enabled) {
-    return { ok: false, error: "尚未启用 LLM 建议，请在「管理词库 → LLM 设置」中开启" };
+    return { ok: false, error: "尚未启用 AI 建议，请在设置页开启" };
   }
   if (!isLlmConfigured(settings)) {
-    return { ok: false, error: "LLM 设置不完整，请先在「管理词库 → LLM 设置」中填写接口地址和模型" };
+    return { ok: false, error: "LLM 设置不完整，请填写接口地址和模型" };
   }
 
   const rawCache = stored[LLM_CACHE_KEY];
@@ -299,7 +299,7 @@ async function handleReadmeTranslate(rawBlocks, requestId) {
   const stored = await storageGet([LLM_SETTINGS_KEY, LLM_README_CACHE_KEY]);
   const settings = normalizeSettings(stored[LLM_SETTINGS_KEY]);
   if (!settings.enabled) {
-    return { ok: false, error: "尚未启用 LLM 建议，请在设置页开启" };
+    return { ok: false, error: "尚未启用 AI 建议，请在设置页开启" };
   }
   if (!isLlmConfigured(settings)) {
     return { ok: false, error: "LLM 设置不完整，请先在设置页填写接口地址和模型" };
@@ -354,7 +354,7 @@ async function handleTest() {
   const stored = await storageGet([LLM_SETTINGS_KEY]);
   const settings = normalizeSettings(stored[LLM_SETTINGS_KEY]);
   if (!settings.enabled) {
-    return { ok: false, error: "请先勾选“启用 LLM 建议”并保存设置" };
+    return { ok: false, error: "请先勾选“启用 AI 建议”并保存设置" };
   }
   if (!isLlmConfigured(settings)) {
     return { ok: false, error: "请先填写接口地址和模型并保存设置" };

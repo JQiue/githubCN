@@ -91,43 +91,14 @@
     element.classList.toggle("error", Boolean(isError));
   }
 
-  // 表单可被复用。切换词条、关闭或手动输入后，过期响应不再操作表单。
-  function bindSuggestion(button, getKey, input, status, onDraft) {
-    let revision = 0;
-    function invalidate() {
-      revision++;
-      button.disabled = false;
-      setStatus(status, "");
-    }
-    input.addEventListener("input", invalidate);
-    button.onclick = async () => {
-      const key = normalizeKey(getKey());
-      if (!key) {
-        setStatus(status, "请先填写英文原文", true);
-        return;
-      }
-      const request = ++revision;
-      button.disabled = true;
-      setStatus(status, "正在生成建议…");
-      try {
-        const result = await chrome.runtime.sendMessage({ type: "githubcn:llm-suggest", text: key });
-        if (request !== revision || !button.isConnected) return;
-        if (!result?.ok || !result.translation) throw new Error(result?.error || "未收到译文");
-        input.value = result.translation;
-        onDraft?.(input.value);
-        if (!button.closest("[hidden]")) input.focus();
-        setStatus(status, result.local ? "已匹配本地术语，请核对后保存" : "请核对译文后保存");
-      } catch (error) {
-        if (request === revision) setStatus(status, error.message, true);
-      } finally {
-        if (request === revision) button.disabled = false;
-      }
-    };
-    return invalidate;
-  }
-
-  const resetSuggestion = bindSuggestion(byId("add-suggest"), () => els.addKey.value, els.addValue, els.addStatus);
-  els.addKey.addEventListener("input", resetSuggestion);
+  const suggestion = globalThis.GithubCN.createSuggestion({
+    getKey: () => els.addKey.value,
+    input: els.addValue,
+    setStatus: (text, error) => setStatus(els.addStatus, text, error),
+  });
+  suggestion.button.id = "add-suggest";
+  els.addForm.querySelector(".actions").prepend(suggestion.button);
+  els.addKey.addEventListener("input", suggestion.reset);
 
   function iconButton(action, icon, label, key) {
     const button = document.createElement("button");
@@ -160,7 +131,7 @@
       els.list.append(item);
     }
     els.empty.hidden = !!els.list.childElementCount || !els.addForm.hidden;
-    els.empty.textContent = query ? "没有匹配的词条" : "暂无个人词条。点击「新增」或前往「待翻译」扫描页面。";
+    els.empty.textContent = query ? "没有匹配的词条" : "暂无个人词条";
   }
 
   byId("filter").oninput = () => {
@@ -168,7 +139,7 @@
     els.list.scrollTop = 0;
   };
   function editEntry(key, value) {
-    resetSuggestion();
+    suggestion.reset();
     els.addForm.hidden = false;
     els.addKey.value = key;
     els.addKey.readOnly = !!key;
@@ -178,7 +149,7 @@
     (key ? els.addValue : els.addKey).focus();
   }
   function closeEntry() {
-    resetSuggestion();
+    suggestion.reset();
     els.addForm.hidden = true;
     setStatus(els.addStatus, "");
     showLibrary();
@@ -194,7 +165,7 @@
     const overrides = entries.filter(([key]) => builtin.has(key)).length;
     byId("contribution-summary").textContent =
       "可新增 " + added + " 条，已内置 " + overrides + " 条，过短 " +
-      (entries.length - added - overrides) + " 条。复制后请检查内容，再提交 PR。";
+      (entries.length - added - overrides) + " 条";
     byId("copy-new").disabled = !added;
     els.count.textContent = String(entries.length);
     showLibrary();
@@ -244,12 +215,10 @@
       setStatus(els.addStatus, "译文不能与原文相同", true);
       return;
     }
-    const existed = entries.some(([existingKey]) => existingKey === key);
     try {
       await persist([...entries, [key, value]]);
       byId("filter").value = "";
       closeEntry();
-      setStatus(els.addStatus, existed ? "已更新词条" : "已保存词条", false);
     } catch (error) {
       setStatus(els.addStatus, `保存失败：${error.message}`, true);
     }
@@ -369,7 +338,7 @@
   });
 
   const review = globalThis.GithubCNReview({
-    byId, iconButton, setStatus, bindSuggestion,
+    byId, iconButton, setStatus,
     save: (key, value) => persist([...entries, [key, value]]),
   });
 
@@ -388,9 +357,9 @@
         const sync = globalThis.GithubCNSync;
         if (id === "upload") {
           if (!entries.length) throw new Error("暂无个人词条");
-          if (!confirm("将全部个人词条交给浏览器同步并覆盖已有备份？")) return;
+          if (!confirm("上传全部个人词条并覆盖已有备份？")) return;
           await sync.upload(chrome.storage.sync, entries);
-          setStatus(syncStatus, "已写入浏览器同步存储");
+          setStatus(syncStatus, "已写入同步存储");
         } else if (id === "pull") {
           const remote = await sync.download(chrome.storage.sync);
           const merged = sanitizeUserEntries([...remote, ...entries]);

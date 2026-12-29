@@ -396,36 +396,6 @@
   start();
   loadUserDictionary();
 
-  function getLlmSuggestion(key) {
-    return new Promise((resolve, reject) => {
-      const runtime = globalThis.chrome && globalThis.chrome.runtime;
-      if (!runtime || typeof runtime.sendMessage !== "function") {
-        reject(new Error("当前环境不支持 LLM 建议"));
-        return;
-      }
-      try {
-        runtime.sendMessage({ type: "githubcn:llm-suggest", text: key }, (response) => {
-          const lastError = runtime.lastError;
-          if (lastError) {
-            reject(new Error(`无法连接扩展后台：${lastError.message || "未知错误"}`));
-            return;
-          }
-          if (!response) {
-            reject(new Error("扩展后台没有响应，请刷新页面后重试"));
-            return;
-          }
-          if (response.ok) {
-            resolve({ translation: response.translation, cached: Boolean(response.cached) });
-          } else {
-            reject(new Error(response.error || "LLM 请求失败"));
-          }
-        });
-      } catch (error) {
-        reject(new Error(`LLM 请求失败：${error && error.message ? error.message : "未知错误"}`));
-      }
-    });
-  }
-
   if (globalThis.GithubCNUI && typeof globalThis.GithubCNUI.create === "function") {
     globalThis.GithubCNUI.create({
       isExcluded,
@@ -433,7 +403,6 @@
       getCurrentTranslation: (key) => resolveTerm(normalizeKey(key), null, builtin, personal, display.technical),
       saveEntry: saveUserEntry,
       deleteEntry: deleteUserEntry,
-      getLlmSuggestion,
       openDictionary: () => {
         try {
           globalThis.chrome.runtime.sendMessage({ type: "githubcn:open-panel" });

@@ -1,5 +1,5 @@
 // 扫描结果和未提交的译文只保存在当前侧边栏中。
-globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggestion, save }) {
+globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   const { normalizeKey } = globalThis.GithubCN;
   const storage = chrome.storage.local;
   const ignoredKey = "ignoredTerms";
@@ -79,7 +79,6 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggest
   function editor(key) {
     const form = byId("editor").content.firstElementChild.cloneNode(true);
     const input = form.querySelector("input");
-    const suggest = form.querySelector(".suggest");
     const message = form.querySelector(".status");
     form.querySelector("strong").textContent = key;
     input.value = drafts.get(key) || "";
@@ -94,14 +93,20 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggest
       if (event.isComposing) return;
       if (event.key === "Escape") form.querySelector(".cancel").click();
     };
-    suggest.hidden = !enabled;
-    bindSuggestion(suggest, () => key, input, message, (value) => drafts.set(key, value));
+    const { button } = globalThis.GithubCN.createSuggestion({
+      getKey: () => key,
+      input,
+      setStatus: (text, error) => setStatus(message, text, error),
+      onDraft: (value) => drafts.set(key, value),
+    });
+    button.hidden = !enabled;
+    form.querySelector(".actions").prepend(button);
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (saving) return;
       const value = normalizeKey(input.value);
       if (!value || key === value) {
-        setStatus(message, "请输入与原文不同的译文", true);
+        setStatus(message, "译文不能为空或与原文相同", true);
         return;
       }
       const keys = filtered();
@@ -132,7 +137,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggest
     byId("progress").textContent = "待翻译 " + count + " 条";
     const empty = byId("scan-empty");
     empty.hidden = !!keys.length;
-    empty.textContent = !terms ? "扫描 GitHub 页面，查找未翻译的控件。" :
+    empty.textContent = !terms ? "尚未扫描" :
       count ? "没有匹配的候选词" : "暂无待翻译词条";
     list.replaceChildren();
     for (const key of keys) {
@@ -185,7 +190,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, bindSuggest
       setStatus(status, "");
       render();
     } catch {
-      setStatus(status, "请在 GitHub 页面打开侧边栏，刷新页面后重试", true);
+      setStatus(status, "无法扫描，请刷新 GitHub 页面后重试", true);
     } finally {
       scan.disabled = false;
     }

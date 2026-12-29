@@ -120,7 +120,7 @@ try {
   await panel.getByText("跨设备同步", { exact: true }).click();
   panel.on("dialog", (dialog) => dialog.accept());
   await panel.click("#upload");
-  await panel.getByText("已写入浏览器同步存储").waitFor();
+  await panel.getByText("已写入同步存储").waitFor();
   await panel.click("#tab-library");
   await panel.click("[data-action=delete]");
   await check("#unknown", "Inspect timeline");
@@ -154,6 +154,26 @@ try {
     document.body.append(label);
   });
   await check("#manual", "固定此视图");
+  await second.evaluate(() => {
+    const label = document.createElement("span");
+    label.textContent = "Repository secrets";
+    document.body.append(label);
+    getSelection().selectAllChildren(label);
+    label.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await second.click(".gcn-chip");
+  const popup = second.locator(".gcn-panel");
+  assert.equal(await popup.locator(".gcn-header .gcn-label").textContent(), "原文");
+  assert.equal(await popup.locator(".suggest").textContent(), "AI 建议");
+  await popup.locator(".suggest").click();
+  await second.waitForFunction(() =>
+    document.querySelector("#githubcn-translator-root").shadowRoot.querySelector(".gcn-input").value === "仓库机密");
+  if (process.env.CAPTURE_PANEL === "1") {
+    await second.mouse.move(0, 0);
+    await popup.screenshot({ path: "docs/translation-popup.png" });
+  }
+  await second.click(".gcn-close");
+  await popup.waitFor({ state: "hidden" });
   await second.close();
   console.log("OK: manual translation popup and cross-tab updates");
 
@@ -185,6 +205,7 @@ try {
   await panel.bringToFront();
   await panel.click("#tab-pending");
   await panel.getByText("Interaction limits", { exact: true }).click();
+  assert.equal(await panel.textContent("#candidates .suggest"), "AI 建议");
   await panel.click("#candidates .suggest");
   await panel.waitForFunction(() => document.querySelector("#candidates input").value === "互动限制");
   await check("#split", "Interaction limits");
@@ -215,6 +236,7 @@ try {
   assert.equal(await panel.locator("#new svg").count(), 0);
   assert.equal(await panel.textContent("#add-form .btn-primary"), "保存");
   assert.ok(await panel.locator(".brand").evaluate((icon) => icon.naturalWidth === 48));
+  assert.equal(await panel.textContent("#add-suggest"), "AI 建议");
   await panel.click("#add-suggest");
   await panel.waitForFunction(() => document.querySelector("#add-value").value === "部署规则");
   assert.equal(await panel.locator("#list li").count(), 3);

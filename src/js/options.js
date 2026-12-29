@@ -144,12 +144,12 @@
       }
     }
 
-    setStatus(next.enabled ? "已保存并启用" : "已保存（未启用）", false);
+    setStatus("已保存", false);
   });
 
   els.llmTest.addEventListener("click", () => {
     if (!llmSettings.enabled || !isLlmConfigured(llmSettings)) {
-      setStatus("请先保存并启用设置", true);
+      setStatus("请先启用 LLM 并保存", true);
       return;
     }
     setStatus("正在测试连接…", false);

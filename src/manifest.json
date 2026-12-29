@@ -43,6 +43,7 @@
         "js/translations.js",
         "js/core.js",
         "js/rules.js",
+        "js/suggestion.js",
         "js/translator-ui.js",
         "js/readme-translator.js",
         "js/content.js"

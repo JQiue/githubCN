@@ -14,16 +14,15 @@
     <main class="page">
       <header class="page-header">
         <h1>GithubCN 设置</h1>
-        <p class="hint">个人词库：点击扩展图标在侧边栏管理。</p>
       </header>
 
       <section class="card">
-        <h2>LLM 建议</h2>
-        <p class="hint">默认关闭。仅点击按钮时联网（含 README / Issue / PR 翻译）；API Key 仅保存在本机；测试连接会发送一次 Issues 请求。</p>
+        <h2>AI 建议</h2>
+        <p class="hint">请求翻译时，原文会发往下方接口。API Key 仅保存在本机。测试连接会发送「Issues」。</p>
         <form id="llm-form" class="llm-form" autocomplete="off">
           <label class="checkbox-row">
             <input id="llm-enabled" type="checkbox" />
-            <span>启用 LLM 建议</span>
+            <span>启用 AI 建议</span>
           </label>
           <div class="llm-grid">
             <label class="field">
@@ -40,7 +39,7 @@
             <input id="llm-api-key" type="password" placeholder="sk-..." autocomplete="new-password" spellcheck="false" />
           </label>
           <label class="field field-wide">
-            <span>自定义请求头（可选，每行一个 Key: Value，会覆盖同名默认请求头）</span>
+            <span>自定义请求头（每行一项，覆盖同名默认值）</span>
             <textarea id="llm-headers" rows="2" spellcheck="false" placeholder="X-Custom-Header: value"></textarea>
           </label>
           <div class="io-row">

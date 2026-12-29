@@ -7,6 +7,7 @@
     <script src="js/translations.js" defer></script>
     <script src="js/core.js" defer></script>
     <script src="js/sync.js" defer></script>
+    <script src="js/suggestion.js" defer></script>
     <script src="js/review.js" defer></script>
     <script src="js/sidepanel.js" defer></script>
     <link rel="stylesheet" href="sidepanel.css" />
@@ -19,7 +20,6 @@
       <symbol id="edit" viewBox="0 0 20 20"><path d="m3 13 11-11 4 4L7 17l-5 1zM12 4l4 4"/></symbol>
       <symbol id="delete" viewBox="0 0 20 20"><path d="M2 5h16M7 5V2h6v3M4 5l1 13h10l1-13M8 9v5m4-5v5"/></symbol>
       <symbol id="focus" viewBox="0 0 20 20"><path d="M2 7V3h4m8 0h4v4m0 6v4h-4M6 17H2v-4M2 10h16"/></symbol>
-      <symbol id="spark" viewBox="0 0 20 20"><path d="M8 4q1 7 7 7-6 0-7 7-1-7-7-7 6 0 7-7ZM16 1v6m-3-3h6"/></symbol>
       <symbol id="gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="m8 2 4 0 .6 2 2 .9 2-.6 2 3.4-1.6 1.5v1.6l1.6 1.5-2 3.4-2-.6-2 .9-.6 2H8l-.6-2-2-.9-2 .6-2-3.4L3 10.8V9.2L1.4 7.7l2-3.4 2 .6 2-.9Z"/></symbol>
     </svg>
     <header>
@@ -30,11 +30,10 @@
       <div class="modes" role="group" aria-label="界面显示">
         <button id="chinese">中文</button>
         <button id="bilingual">双语</button>
-        <button id="pause" title="暂停界面汉化">原文</button>
+        <button id="pause" title="按住 Alt + G 临时显示原文">原文</button>
       </div>
       <div class="bar hint">
         <label><input id="technical" type="checkbox">保留 Issue / PR</label>
-        <span><kbd>Alt</kbd> + <kbd>G</kbd> 看原文</span>
       </div>
       <p class="status" id="display-status" role="status"></p>
       <nav role="tablist" aria-label="词库工具">
@@ -53,7 +52,6 @@
           <label>英文原文<input id="add-key" type="text" placeholder="Actions" spellcheck="false" required></label>
           <label>中文译文<input id="add-value" type="text" placeholder="操作" required></label>
           <div class="actions">
-            <button id="add-suggest" type="button" class="suggest link" title="优先匹配本地术语，未命中时使用已配置的模型"><svg><use href="#spark"/></svg>LLM 建议</button>
             <button id="cancel-add" type="button">取消</button>
             <button class="btn-primary">保存</button>
           </div>
@@ -73,18 +71,16 @@
           <span id="progress" role="status"></span>
           <label><input id="abbreviations" type="checkbox">显示缩写</label>
         </div>
-        <p class="empty" id="scan-empty">扫描 GitHub 页面，查找未翻译的控件。</p>
+        <p class="empty" id="scan-empty">尚未扫描</p>
         <ul id="candidates"></ul>
         <template id="editor">
           <form autocomplete="off">
             <strong></strong>
             <input type="text" placeholder="输入中文译文" aria-label="中文译文" required>
             <div class="actions">
-              <button type="button" class="suggest link" title="优先匹配本地术语，未命中时使用已配置的模型"><svg><use href="#spark"/></svg>AI 建议</button>
               <button type="button" class="cancel">取消</button>
-              <button class="btn-primary" title="Enter 保存并继续">保存</button>
+              <button class="btn-primary">保存</button>
             </div>
-            <p class="key-hint">Enter 保存并继续 · Esc 取消</p>
             <p class="status" role="status"></p>
           </form>
         </template>
@@ -92,7 +88,6 @@
       <section id="tools" role="tabpanel" aria-labelledby="tab-tools" hidden>
         <details>
           <summary>忽略词库 <span id="ignored-count">0</span></summary>
-          <p class="muted">忽略的原文保存在本机，恢复后可重新扫描。</p>
           <p id="ignore-status" class="status" role="status"></p>
           <ul id="ignored"></ul>
         </details>
@@ -106,7 +101,7 @@
         </div>
         <details>
           <summary>跨设备同步</summary>
-          <p class="muted">手动上传个人词条到浏览器账号，覆盖上次备份。需开启浏览器同步。取回时保留本机同名词条。</p>
+          <p class="muted">需开启浏览器同步。上传会覆盖备份，合并时保留本机同名词条。</p>
           <div class="actions">
             <button type="button" class="btn" id="upload">上传词库</button>
             <button type="button" class="btn" id="pull">取回并合并</button>
@@ -123,7 +118,7 @@
           </div>
           <label class="field field-wide">
             <span>导入（JSON 或词条代码）</span>
-            <textarea id="import-text" rows="3" spellcheck="false" placeholder="粘贴要导入的词条…"></textarea>
+            <textarea id="import-text" rows="3" spellcheck="false" placeholder="粘贴词条"></textarea>
           </label>
           <div class="actions">
             <button id="import-merge" type="button" class="btn btn-primary">合并导入</button>

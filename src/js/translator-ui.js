@@ -43,8 +43,8 @@
       box-shadow: 0 8px 24px rgba(140, 149, 159, 0.35);
       text-align: left;
     }
-    .gcn-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-    .gcn-title { font-weight: 600; font-size: 13px; color: inherit; }
+    .gcn-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .gcn-header .gcn-label { margin: 0; }
     .gcn-close {
       border: 0; background: transparent; color: #656d76; cursor: pointer;
       font-size: 16px; line-height: 1; padding: 2px 4px; border-radius: 4px;
@@ -64,9 +64,10 @@
       outline: none;
     }
     .gcn-input:focus { border-color: #0969da; box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.25); }
-    .gcn-status { min-height: 18px; margin-top: 6px; font-size: 12px; color: #1a7f37; }
+    .gcn-status:empty { display: none; }
+    .gcn-status { margin-top: 6px; font-size: 12px; color: #1a7f37; }
     .gcn-status.gcn-error { color: #cf222e; }
-    .gcn-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    .gcn-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .gcn-btn {
       padding: 5px 12px; border-radius: 6px; border: 1px solid #d0d7de;
       background: #f6f8fa; color: #1f2328; font-size: 12px; font-weight: 600; line-height: 1.4; cursor: pointer;
@@ -154,7 +155,6 @@
     let pendingSelection = null;
     let saving = false;
     let requestingLlm = false;
-    let llmRequestId = 0;
 
     const iconUrl =
       root.chrome && root.chrome.runtime && typeof root.chrome.runtime.getURL === "function"
@@ -167,7 +167,7 @@
         type: "button",
         hidden: true,
         "aria-label": "翻译选中文本为中文",
-        title: "GithubCN：添加 / 修改个人译文",
+        title: "编辑译文",
       },
       iconUrl
         ? [make("img", { className: "gcn-chip-icon", src: iconUrl, alt: "", "aria-hidden": "true", draggable: "false" })]
@@ -189,12 +189,6 @@
       type: "button",
       text: "保存",
     });
-    const llmBtn = make("button", {
-      className: "gcn-btn",
-      type: "button",
-      text: "LLM 建议",
-      title: "让 LLM 生成译文草稿（需先在管理词库中配置并启用）",
-    });
     const deleteBtn = make("button", {
       className: "gcn-btn gcn-btn-danger",
       type: "button",
@@ -207,7 +201,6 @@
       className: "gcn-link",
       type: "button",
       text: "管理词库",
-      title: "打开 GithubCN 个人词库管理页",
     });
     const closeBtn = make("button", {
       className: "gcn-close",
@@ -216,19 +209,29 @@
       text: "×",
     });
 
-    const panel = make("div", { className: "gcn-panel", role: "dialog", "aria-label": "GithubCN 翻译", hidden: true }, [
+    const suggestion = root.GithubCN.createSuggestion({
+      scope: shadow,
+      input: inputEl,
+      getKey: () => activeKey,
+      setStatus,
+      onBusy: (busy) => {
+        requestingLlm = busy;
+        saveBtn.disabled = busy;
+        deleteBtn.disabled = busy;
+      },
+    });
+    const panel = make("div", { className: "gcn-panel", role: "dialog", "aria-label": "编辑译文", hidden: true }, [
       make("div", { className: "gcn-header" }, [
-        make("span", { className: "gcn-title", text: "GithubCN 翻译" }),
+        make("span", { className: "gcn-label", text: "原文" }),
         closeBtn,
       ]),
-      make("label", { className: "gcn-label", text: "原文（选中文本）" }),
       originalEl,
       make("label", { className: "gcn-label", text: "中文译文" }),
       inputEl,
       statusEl,
       make("div", { className: "gcn-actions" }, [
         saveBtn,
-        llmBtn,
+        suggestion.button,
         deleteBtn,
         make("span", { className: "gcn-spacer" }),
         openOptionsBtn,
@@ -257,11 +260,9 @@
     }
 
     function closePanel() {
-      llmRequestId++;
-      requestingLlm = false;
+      suggestion.reset();
       panel.hidden = true;
       activeKey = null;
-      llmBtn.disabled = false;
       saveBtn.disabled = false;
       deleteBtn.disabled = false;
       setStatus("");
@@ -313,8 +314,7 @@
     }
 
     function openPanel(info) {
-      llmRequestId++;
-      requestingLlm = false;
+      suggestion.reset();
       activeKey = info.key;
       const userValue = options.getUserEntry(activeKey);
       const currentValue = userValue || options.getCurrentTranslation(activeKey) || "";
@@ -323,7 +323,6 @@
       originalEl.textContent = activeKey;
       inputEl.value = currentValue;
       deleteBtn.hidden = !userValue;
-      llmBtn.disabled = false;
       saveBtn.disabled = false;
       deleteBtn.disabled = false;
       setStatus("", false);
@@ -390,44 +389,6 @@
       }
     }
 
-    async function handleLlmSuggest() {
-      if (!activeKey || saving || requestingLlm) return;
-      if (typeof options.getLlmSuggestion !== "function") return;
-
-      const requestKey = activeKey;
-      const requestId = ++llmRequestId;
-      requestingLlm = true;
-      llmBtn.disabled = true;
-      saveBtn.disabled = true;
-      deleteBtn.disabled = true;
-      setStatus("正在请求 LLM 建议…", false);
-
-      try {
-        const result = await options.getLlmSuggestion(requestKey);
-        if (activeKey !== requestKey || requestId !== llmRequestId) return;
-        if (!result || !result.translation) {
-          setStatus("LLM 没有返回可用的译文", true);
-          return;
-        }
-        inputEl.value = result.translation;
-        setStatus(
-          result.cached ? "已填入 LLM 建议（来自缓存），请确认后保存" : "已填入 LLM 建议，请确认后保存",
-          false
-        );
-        if (typeof inputEl.focus === "function") inputEl.focus();
-      } catch (error) {
-        if (activeKey !== requestKey || requestId !== llmRequestId) return;
-        setStatus(error && error.message ? error.message : "LLM 请求失败，请检查设置", true);
-      } finally {
-        if (requestId === llmRequestId) {
-          requestingLlm = false;
-          llmBtn.disabled = false;
-          saveBtn.disabled = false;
-          deleteBtn.disabled = false;
-        }
-      }
-    }
-
     chip.addEventListener("mousedown", (event) => event.preventDefault());
     chip.addEventListener("click", (event) => {
       event.preventDefault();
@@ -437,7 +398,6 @@
 
     closeBtn.addEventListener("click", closePanel);
     saveBtn.addEventListener("click", handleSave);
-    llmBtn.addEventListener("click", handleLlmSuggest);
     deleteBtn.addEventListener("click", handleDelete);
     openOptionsBtn.addEventListener("click", () => {
       if (typeof options.openDictionary === "function") options.openDictionary();
