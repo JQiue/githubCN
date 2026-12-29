@@ -147,7 +147,7 @@ for (const readme of [false, true]) {
     const translate = (text) => env.send(readme
       ? { type: "githubcn:readme-translate", blocks: [{ id: "0", text }] }
       : { type: "githubcn:llm-suggest", text });
-    const texts = ["Deployments", "Deploy"];
+    const texts = ["View deployments", "Deploy"];
     const results = await Promise.all(texts.map(translate));
     assert.ok(results.every((result) => result.ok));
     assert.equal(Object.keys(env.data[key]).length, 2);
@@ -202,13 +202,13 @@ test("缓存写入失败不丢失译文，清理失败可见，后续写入能�
 
 test("未启用或配置不完整时不发请求", async () => {
   const disabled = loadBackground({ settings: { ...ENABLED_SETTINGS, enabled: false } });
-  const r1 = await disabled.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const r1 = await disabled.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(toPlain(r1).ok, false);
   assert.match(r1.error, /尚未启用/);
   assert.equal(disabled.fetchCalls.length, 0);
 
   const incomplete = loadBackground({ settings: { enabled: true, endpoint: "", model: "m", apiKey: "" } });
-  const r2 = await incomplete.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const r2 = await incomplete.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(r2.ok, false);
   assert.match(r2.error, /设置不完整/);
   assert.equal(incomplete.fetchCalls.length, 0);
@@ -227,7 +227,7 @@ test("LLM 建议：请求成功、结果校验并写入缓存，第二次命中�
       }),
   });
 
-  const first = await env.send({ type: "githubcn:llm-suggest", text: "  Deployments " });
+  const first = await env.send({ type: "githubcn:llm-suggest", text: "  View deployments " });
   assert.deepEqual(toPlain(first), { ok: true, translation: "部署", cached: false });
   assert.equal(env.fetchCalls.length, 1);
   const call = env.fetchCalls[0];
@@ -235,13 +235,13 @@ test("LLM 建议：请求成功、结果校验并写入缓存，第二次命中�
   assert.equal(call.init.method, "POST");
   assert.equal(call.init.headers.Authorization, "Bearer sk-test");
   assert.equal(call.body.model, "gpt-4o-mini");
-  assert.equal(call.body.messages[1].content, "Deployments");
+  assert.equal(call.body.messages[1].content, "View deployments");
   const cacheKeys = Object.keys(env.data.llmCache);
   assert.equal(cacheKeys.length, 1);
   assert.equal(env.data.llmCache[cacheKeys[0]].value, "部署");
 
   // 第二次同文本：命中缓存
-  const second = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const second = await env.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.deepEqual(toPlain(second), { ok: true, translation: "部署", cached: true });
   assert.equal(env.fetchCalls.length, 1);
 });
@@ -251,7 +251,7 @@ test("LLM 建议：API Key 留空时不发送 Authorization（本地模型）", 
     settings: { enabled: true, endpoint: "http://localhost:11434/v1", model: "qwen2.5", apiKey: "" },
     fetchImpl: async () => jsonResponse(200, { choices: [{ message: { content: '{"translated":"部署"}' } }] }),
   });
-  const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(result.ok, true);
   assert.equal(env.fetchCalls[0].url, "http://localhost:11434/v1/chat/completions");
   assert.equal("Authorization" in env.fetchCalls[0].init.headers, false);
@@ -268,7 +268,7 @@ test("LLM 建议：自定义请求头随请求发送（如 Azure api-key / OpenR
     },
     fetchImpl: async () => jsonResponse(200, { choices: [{ message: { content: '{"translated":"部署"}' } }] }),
   });
-  const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(result.ok, true);
   const sent = env.fetchCalls[0];
   assert.equal(sent.init.headers["api-key"], "azure-secret");
@@ -285,7 +285,7 @@ test("LLM 建议：持久化的自定义请求头不合法时返回明确错误�
       throw new Error("should not fetch");
     },
   });
-  const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(result.ok, false);
   assert.match(result.error, /自定义请求头第 1 行/);
   assert.equal(env.fetchCalls.length, 0);
@@ -299,7 +299,7 @@ test("LLM 建议：未授权接口域名时给出明确提示且不发请求", a
       throw new Error("should not fetch");
     },
   });
-  const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(result.ok, false);
   assert.match(result.error, /尚未授权/);
   assert.equal(env.fetchCalls.length, 0);
@@ -310,7 +310,7 @@ test("LLM 建议：处理供应商错误、非 JSON 响应与网络异常", asyn
     settings: ENABLED_SETTINGS,
     fetchImpl: async () => jsonResponse(401, { error: { message: "Invalid API key" } }),
   });
-  const r1 = await auth.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const r1 = await auth.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(r1.ok, false);
   assert.match(r1.error, /API Key 无效或没有权限（401）.*Invalid API key/);
   assert.equal("llmCache" in auth.data, false);
@@ -319,7 +319,7 @@ test("LLM 建议：处理供应商错误、非 JSON 响应与网络异常", asyn
     settings: ENABLED_SETTINGS,
     fetchImpl: async () => jsonResponse(200, "<html>not json</html>"),
   });
-  const r2 = await broken.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const r2 = await broken.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(r2.ok, false);
   assert.match(r2.error, /无法解析/);
 
@@ -329,14 +329,14 @@ test("LLM 建议：处理供应商错误、非 JSON 响应与网络异常", asyn
       throw new Error("network down");
     },
   });
-  const r3 = await offline.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+  const r3 = await offline.send({ type: "githubcn:llm-suggest", text: "View deployments" });
   assert.equal(r3.ok, false);
   assert.match(r3.error, /无法连接 LLM 接口：network down/);
 });
 
 test("LLM 建议：拒绝非中文、与原文相同、专有名词与格式错误的返回", async () => {
   const cases = [
-    ['{"translated":"Deployments"}', /与原文相同/],
+    ['{"translated":"View deployments"}', /与原文相同/],
     ['{"translated":"Some English explanation"}', /不是中文译文/],
     ["Here is the translation: 部署", /不是有效 JSON/],
     ['{"foo":"bar"}', /缺少 translated/],
@@ -348,7 +348,7 @@ test("LLM 建议：拒绝非中文、与原文相同、专有名词与格式错�
       settings: ENABLED_SETTINGS,
       fetchImpl: async () => jsonResponse(200, { choices: [{ message: { content } }] }),
     });
-    const result = await env.send({ type: "githubcn:llm-suggest", text: "Deployments" });
+    const result = await env.send({ type: "githubcn:llm-suggest", text: "View deployments" });
     assert.equal(result.ok, false, `content=${content}`);
     assert.match(result.error, pattern);
     assert.equal("llmCache" in env.data, false, `cache should stay empty for ${content}`);
@@ -583,4 +583,11 @@ test("扩展图标点击配置为打开侧边栏；管理词库消息打开侧�
   assert.equal(fallback.fallback, "tab");
   assert.equal(failing.tabsCreated.length, 1);
   assert.equal(failing.tabsCreated[0].url, "chrome-extension://test-extension/sidepanel.html");
+});
+
+test("完整术语命中时直接返回本地建议，不访问模型", async () => {
+  const env = loadBackground();
+  const result = await env.send({ type: "githubcn:llm-suggest", text: "  secrets AND variables " });
+  assert.deepEqual(toPlain(result), { ok: true, translation: "机密和变量", local: true, cached: false });
+  assert.equal(env.fetchCalls.length, 0);
 });

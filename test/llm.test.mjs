@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const toPlain = (value) => JSON.parse(JSON.stringify(value));
 
 const context = vm.createContext({ URL });
-for (const file of ["src/js/core.js", "src/js/llm.js"]) {
+for (const file of ["src/js/core.js", "src/js/glossary.js", "src/js/llm.js"]) {
   const filePath = path.join(root, file);
   vm.runInContext(fs.readFileSync(filePath, "utf8"), context, { filename: filePath });
 }
@@ -101,7 +101,8 @@ test("buildPromptMessages 包含文本、JSON 输出要求与术语表", () => {
   assert.deepEqual(messages[1], { role: "user", content: "Deployments" });
 
   const defaultMessages = llm.buildPromptMessages("Deployments");
-  assert.match(defaultMessages[0].content, /Pull requests=拉取请求/);
+  assert.match(defaultMessages[0].content, /Deployments=部署/);
+  assert.doesNotMatch(defaultMessages[0].content, /Pull requests=拉取请求/);
 });
 
 test("buildChatRequest 构造请求头与请求体，API Key 可留空", () => {
@@ -277,4 +278,33 @@ test("extractProviderError 输出友好的中文错误信息", () => {
   assert.match(llm.extractProviderError(400, '{"error":"bad request"}'), /拒绝了请求（400）：bad request/);
   assert.match(llm.extractProviderError(503, "upstream unavailable"), /服务暂时不可用（503）/);
   assert.match(llm.extractProviderError(418, ""), /LLM 请求失败（418）/);
+});
+
+test("动态术语按词界和最长短语匹配，去重且不跨段拼接", () => {
+  const prompt = llm.buildPromptMessages("Use SSH keys and SECRETS   AND variables, then SSH keys.")[0].content;
+  assert.match(prompt, /Secrets and variables=机密和变量/);
+  assert.equal(prompt.split("SSH keys=SSH 密钥").length, 2);
+  assert.doesNotMatch(prompt, /Secrets=|Variables=|Repository=/);
+  const overlap = llm.buildPromptMessages("Manage repository secrets and variables")[0].content;
+  assert.match(overlap, /Secrets and variables=机密和变量/);
+  assert.match(overlap, /Repository=仓库/);
+  assert.doesNotMatch(overlap, /Repository secrets=/);
+  assert.doesNotMatch(llm.buildPromptMessages("Starship my_secret id_settings")[0].content, /术语表/);
+  const blocks = [{ id: "a", text: "Review pull" }, { id: "b", text: "requests for secret scanning." }];
+  const messages = llm.buildReadmePromptMessages(blocks);
+  assert.match(messages[0].content, /Secret scanning=机密扫描/);
+  assert.doesNotMatch(messages[0].content, /Pull requests=|Secret=/);
+  assert.deepEqual(JSON.parse(messages[1].content), { blocks });
+  assert.match(llm.makeCacheKey({}, "text"), /^terms-v[0-9]+::/);
+});
+
+test("术语表无重复，同名内置词条一致，每次请求最多匹配 32 项", () => {
+  const terms = context.GithubCNGlossary;
+  const builtin = new Map(context.GithubCN.parseEntriesText(fs.readFileSync(path.join(root, "src/js/translations.js"), "utf8")));
+  const keys = terms.entries.map(([key]) => key.toLowerCase());
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(terms.match(keys).length, 32);
+  for (const [key, value] of terms.entries) {
+    if (builtin.has(key)) assert.equal(builtin.get(key), value, key);
+  }
 });

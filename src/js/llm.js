@@ -24,32 +24,14 @@
     "set-cookie",
   ]);
 
-  const DEFAULT_GLOSSARY = [
-    ["Issues", "问题"],
-    ["Issue", "问题"],
-    ["Pull requests", "拉取请求"],
-    ["Pull request", "拉取请求"],
-    ["Repository", "仓库"],
-    ["Repositories", "仓库"],
-    ["Branch", "分支"],
-    ["Branches", "分支"],
-    ["Commit", "提交"],
-    ["Commits", "提交"],
-    ["Releases", "发布"],
-    ["Fork", "复刻"],
-    ["Star", "标星"],
-    ["Watch", "关注"],
-    ["Merge", "合并"],
-    ["Rebase", "变基"],
-    ["Labels", "标签"],
-    ["Milestones", "里程碑"],
-    ["Organization", "组织"],
-    ["Code review", "代码评审"],
-    ["Workflow", "工作流"],
-    ["Settings", "设置"],
-    ["Notifications", "通知"],
-    ["Discussions", "讨论"],
-  ];
+  const glossary = root.GithubCNGlossary;
+  const DEFAULT_GLOSSARY = glossary.entries;
+
+  function glossaryHint(texts, entries = glossary.match(texts)) {
+    if (!entries.length) return "";
+    const terms = entries.map(([source, target]) => source + "=" + target).join("；");
+    return "GitHub 术语表（仅在相应技术语境下使用，优先完整短语）：" + terms;
+  }
 
   function stringifyHeadersSetting(source) {
     if (typeof source === "string") return source.replace(/\r\n?/g, "\n").trim();
@@ -161,19 +143,15 @@
     return `${url.protocol}//${url.hostname}/*`;
   }
 
-  function buildPromptMessages(text, glossary = DEFAULT_GLOSSARY) {
-    const glossaryText = (glossary || [])
-      .map(([source, target]) => `${source}=${target}`)
-      .join("；");
-
+  function buildPromptMessages(text, entries) {
     const system = [
       "你是 GitHub 网页界面的中文本地化助手。用户会给出 GitHub 页面上的一段英文界面文案，请翻译为简体中文。",
       "规则：",
       '1. 只翻译界面文案；如果文本是用户名、仓库名、组织名、分支名等专有名词，或本身不需要翻译，返回 {"translated": null}。',
-      "2. 译文简洁自然，使用简体中文；术语优先遵循下方术语表。",
+      "2. 译文简洁自然，使用简体中文；遵循提供的 GitHub 术语。",
       "3. 不要解释、不要输出 Markdown、不要添加原文没有的信息。",
       '4. 只输出一个 JSON 对象：{"translated": "中文译文"} 或 {"translated": null}。',
-      glossaryText ? `术语表：${glossaryText}` : "",
+      glossaryHint([text], entries),
     ]
       .filter(Boolean)
       .join("\n");
@@ -226,7 +204,8 @@
       "2. 文本中的占位符形如 ⟦0⟧ 或 ⟦1⟧...⟦/1⟧，代表行内代码、图片或链接。必须原样保留所有占位符（数字与斜杠都不能改），不要翻译或删除它们，可以按中文语序调整位置。",
       "3. 不要输出 Markdown 代码块、不要解释，只输出一个 JSON 对象。",
       '4. JSON 格式：{"translations":{"<id>":"<中文译文>"}}，每个输入的 id 都必须返回对应译文。',
-    ].join("\n");
+      glossaryHint((blocks || []).map((block) => block.text)),
+    ].filter(Boolean).join("\n");
 
     const payload = {
       blocks: (blocks || []).map((block) => ({
@@ -355,7 +334,7 @@
 
   function makeCacheKey(settings, text) {
     const s = normalizeSettings(settings);
-    return `${s.endpoint}::${s.model}::${core.normalizeKey(text)}`;
+    return `terms-v${glossary.version}::${s.endpoint}::${s.model}::${core.normalizeKey(text)}`;
   }
 
   /** 写入缓存并淘汰最旧条目，最多保留 maxEntries 条。 */

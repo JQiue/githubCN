@@ -1,4 +1,4 @@
-importScripts("core.js", "llm.js");
+importScripts("core.js", "glossary.js", "llm.js");
 
 // 点击工具栏的扩展图标时，从浏览器右侧打开个人词库侧边栏
 try {
@@ -167,6 +167,9 @@ async function handleSuggest(rawText) {
   if (text.length > MAX_TEXT_LENGTH) {
     return { ok: false, error: "文本过长，LLM 建议仅适合界面短文案" };
   }
+
+  const local = globalThis.GithubCNGlossary.exact(text);
+  if (local) return { ok: true, translation: local, local: true, cached: false };
 
   const stored = await storageGet([LLM_SETTINGS_KEY, LLM_CACHE_KEY]);
   const settings = normalizeSettings(stored[LLM_SETTINGS_KEY]);
