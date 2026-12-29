@@ -378,6 +378,65 @@ try {
   await panel.waitForFunction(() => document.querySelectorAll("#ignored li").length === 39);
   await checkListScroll("#ignored");
   console.log("OK: long entries wrap and all three lists scroll independently");
+  await page.goto("https://github.com/settings/profile");
+  const note = "Your achievements will be shown on your profile.";
+  const description = "Enabling this will hide your contributions and activity from your GitHub profile and from social features like followers, stars, feeds, leaderboards and releases.";
+  await page.evaluate(({ note, description }) => {
+    document.body.insertAdjacentHTML("beforeend", `
+      <h2>Jobs profile</h2>
+      <label><input type="checkbox">Show Achievements on my profile</label>
+      <p class="note" id="achievement"></p>
+      <div class="note" id="description"></div>
+      <span>2FA: SSH / GPG (2)</span>
+      <a href="/settings/profile">Learn about profile privacy</a>
+      <input placeholder="Find a member" value="Private input">
+      <input type="submit" value="Update preferences">
+      <textarea>Private draft</textarea>
+      <div class="comment-body">Private comment</div>
+      <div class="markdown-body">Private README</div>
+      <div class="js-issue-title">Private issue</div>
+      <div class="author">Private author</div>
+      <a data-hovercard-type="repository">Private repository</a>
+      <code>Private code</code><div contenteditable>Private editor</div>
+      <div style="display:none"><span>Private hidden</span></div>
+      <span style="visibility:hidden">Private invisible</span>
+      <p>Ignored entry</p>
+    `);
+    document.querySelector("#achievement").textContent = note;
+    document.querySelector("#description").textContent = description;
+    for (let i = 1; i <= 105; i++) {
+      const row = document.createElement("div");
+      row.textContent = "Preference number " + i;
+      document.body.prepend(row);
+    }
+  }, { note, description });
+  const scan = () => worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return chrome.tabs.sendMessage(tab.id, { type: "githubcn:collect", ignored: ["Ignored entry"] }, { frameId: 0 });
+  });
+  await page.bringToFront();
+  const results = await scan();
+  for (const key of [note, description, "Jobs profile", "Show Achievements on my profile",
+    "2FA: SSH / GPG (2)", "Learn about profile privacy", "Find a member", "Update preferences",
+    "Preference number 1", "Preference number 105"]) {
+    assert.ok(results.includes(key), "Missing candidate: " + key);
+  }
+  assert.equal(results.filter((key) => key.startsWith("Preference number ")).length, 105);
+  assert.deepEqual(results.filter((key) => /^(Private |Ignored entry$|Settings$)/.test(key)), []);
+  await panel.click("#tab-pending");
+  await page.bringToFront();
+  await panel.evaluate(() => document.querySelector("#scan").click());
+  await panel.bringToFront();
+  await panel.fill("#find", note);
+  await panel.locator("#candidates .term", { hasText: note }).click();
+  await panel.fill("#candidates input", "你的成就将显示在个人资料中。");
+  await panel.press("#candidates input", "Enter");
+  await check("#achievement", "你的成就将显示在个人资料中。");
+  await page.bringToFront();
+  assert.ok(!(await scan()).includes(note));
+  assert.deepEqual(errors, []);
+  console.log("OK: profile settings, more than 80 labels, exclusions and saved translations");
+
 } finally {
   await context.close();
 }

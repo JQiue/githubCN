@@ -65,7 +65,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   }
 
   function filtered() {
-    const query = search.value.trim().toLowerCase();
+    const query = normalizeKey(search.value).toLowerCase();
     return pending().filter((key) => key.toLowerCase().includes(query));
   }
 

@@ -107,7 +107,7 @@
     return parts;
   }
 
-  function combinedLabel(node) {
+  function readControlLabel(node) {
     const control = node.parentElement?.closest(CONTROL_SELECTOR);
     if (!control || !control.children?.length || control.childElementCount > 12) return null;
     const parts = labelParts(control);
@@ -115,6 +115,14 @@
     const index = parts.findIndex((part) => part.node === node);
     if (index < 0) return null;
     const key = parts.map((part) => part.text).join(" ");
+    if (control.querySelector("kbd") && key !== "Type / to search") return null;
+    return { key, control, parts, index };
+  }
+
+  function combinedLabel(node) {
+    const label = readControlLabel(node);
+    if (!label) return null;
+    const { key, control, parts, index } = label;
     const translated = translate(key, control);
     if (!translated) return null;
     if (key === "Type / to search" && parts.length === 3 && translated.includes("/")) {
@@ -141,13 +149,16 @@
     if (desired !== current) node.nodeValue = desired;
   }
 
-  function applyAttribute(element, name) {
+  function visitAttribute(element, name, visit) {
     const current = element.getAttribute(name);
     if (current == null) return;
-
-    const records = attributeRecords.get(element);
-    const record = records && records.get(name);
+    const record = attributeRecords.get(element)?.get(name);
     const source = record && current === record.translated ? record.original : current;
+    visit(element, name, source, current);
+  }
+
+  function applyAttribute(element, name, source, current) {
+    const records = attributeRecords.get(element);
     const translation = translate(source, element);
     const desired = translation || source;
 
@@ -158,7 +169,7 @@
         attributeRecords.set(element, map);
       }
       map.set(name, { original: source, translated: desired });
-    } else if (record) {
+    } else if (records?.has(name)) {
       records.delete(name);
       if (records.size === 0) attributeRecords.delete(element);
     }
@@ -166,51 +177,41 @@
     if (desired !== current) element.setAttribute(name, desired);
   }
 
-  function translateAttributes(element) {
+  function visitAttributes(element, visit) {
     for (const name of TRANSLATABLE_ATTRIBUTES) {
-      applyAttribute(element, name);
+      visitAttribute(element, name, visit);
     }
-
-    // 只翻译提交/按钮类 input 的 value，普通输入框的 value 是用户数据，不能动。
+    // 只读取按钮类 input 的 value，不读取用户输入。
     if (isTranslatableInputValue(element.tagName, element.getAttribute("type"))) {
-      applyAttribute(element, "value");
+      visitAttribute(element, "value", visit);
     }
   }
 
-  // 使用显式栈遍历，避免深层 DOM 触发递归栈溢出。
-  function translateTree(root) {
+  // 扫描和翻译使用相同的节点顺序与排除规则。扫描额外排除隐藏内容和身份信息。
+  function walkInterface(root, visitText, visitAttribute, skip = null) {
     if (!root) return;
-
     if (root.nodeType === Node.TEXT_NODE) {
-      if (!isTextExcluded(root.parentElement)) translateTextNode(root);
+      if (!isTextExcluded(root.parentElement)) visitText(root);
       return;
     }
-    if (root.nodeType !== Node.ELEMENT_NODE) return;
-    if (isExcluded(root)) return;
+    if (root.nodeType !== Node.ELEMENT_NODE || isExcluded(root)) return;
 
     const stack = [root];
-    while (stack.length > 0) {
-      const element = stack.pop();
-      translateAttributes(element);
-
-      // textarea 的文本子节点是它的默认值，不能翻译；但它的 placeholder 需要处理。
-      if (element.tagName === "TEXTAREA" || element.tagName === "INPUT") continue;
-
-      const children = element.childNodes;
-      for (let i = children.length - 1; i >= 0; i--) {
-        const child = children[i];
-        if (child.nodeType === Node.ELEMENT_NODE) {
-          if (child.matches(EXCLUDED_SELECTOR)) continue;
-          if (child.tagName === "TEXTAREA") {
-            translateAttributes(child);
-            continue;
-          }
-          stack.push(child);
-        } else if (child.nodeType === Node.TEXT_NODE) {
-          translateTextNode(child);
-        }
+    while (stack.length) {
+      const node = stack.pop();
+      if (node.nodeType === Node.TEXT_NODE) {
+        visitText(node);
+        continue;
       }
+      if (node.nodeType !== Node.ELEMENT_NODE || node.matches(EXCLUDED_SELECTOR) || skip?.(node)) continue;
+      visitAttributes(node, visitAttribute);
+      if (node.tagName === "TEXTAREA" || node.tagName === "INPUT") continue;
+      for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]);
     }
+  }
+
+  function translateTree(root) {
+    walkInterface(root, translateTextNode, applyAttribute);
   }
 
   const observer = new MutationObserver((mutations) => {
@@ -236,7 +237,7 @@
       if (node.isConnected !== false && !covered(node)) translateTree(node);
     }
     for (const node of attributes) {
-      if (!roots.has(node) && !covered(node) && !isExcluded(node)) translateAttributes(node);
+      if (!roots.has(node) && !covered(node) && !isExcluded(node)) visitAttributes(node, applyAttribute);
     }
   });
 
@@ -330,35 +331,53 @@
   globalThis.addEventListener?.("blur", endPeek);
   document.addEventListener("visibilitychange", endPeek);
 
-  // 只在用户点击扫描时检查控件，不持久化页面内容。
+  const SCAN_EXCLUDED = [
+    "[hidden]", "[aria-hidden=true]", ".sr-only", "[data-hovercard-type]",
+    ".author", ".user-mention", "[itemprop=name]", ".AppHeader-context",
+    ".vcard-username", ".vcard-fullname", ".react-directory-row-name-cell",
+    ".commit-message", ".issue-title", ".js-navigation-open", "time", "relative-time",
+  ].join(",");
+
+  // 只在手动扫描时读取可见文案，候选词与翻译使用相同的原文。
   function collectCandidates(ignored) {
-    const excluded = new Set(["github", "copilot", "github copilot", ...location.pathname.split("/").slice(1, 3)]
-      .map((key) => key.toLowerCase()));
+    const excluded = new Set(["github", "copilot", "github copilot"]);
+    const [, owner, repo] = location.pathname.toLowerCase().split("/");
+    if (!["settings", "account", "orgs", "notifications", "search", "features"].includes(owner)) {
+      excluded.add(owner);
+      excluded.add(repo);
+    }
     const keys = new Set();
-    function add(value) {
+    const combined = new WeakSet();
+    function visible(element) {
+      return element.getClientRects().length && getComputedStyle(element).visibility === "visible";
+    }
+    function add(value, element) {
       const key = normalizeKey(value);
-      if (keys.size >= 80 || key.length < 3 || key.length > 80 ||
-          ignored.has(key) || excluded.has(key.toLowerCase()) ||
-          !/^[A-Za-z][A-Za-z ’'.,!?…&()_-]*$/.test(key) ||
-          resolveTerm(key, null, builtin, personal, display.technical)) return;
-      keys.add(key);
+      if (key.length < 3 || key.length > 500 || keys.has(key) || ignored.has(key) ||
+          excluded.has(key.toLowerCase()) || !/[a-z]/i.test(key) ||
+          /[\u3400-\u9fff]|https?:\/\/|\S+@\S+|^@[\w-]+$/i.test(key) ||
+          resolveTerm(key, element, builtin, personal, display.technical)) return;
+      if (visible(element)) keys.add(key);
     }
-    const controls = CONTROL_SELECTOR + ", input, textarea";
-    for (const element of document.querySelectorAll(controls)) {
-      if (keys.size >= 80) break;
-      if (isExcluded(element) || !element.getClientRects().length ||
-          element.closest("[data-hovercard-type], [hidden], [aria-hidden=true], .author, .user-mention, [itemprop=name], .AppHeader-context")) continue;
-      for (const name of ["placeholder", "title", "aria-label"]) {
-        const current = element.getAttribute(name);
-        const record = attributeRecords.get(element)?.get(name);
-        add(record && current === record.translated ? record.original : current);
+
+    function scanText(node) {
+      if (combined.has(node)) return;
+      const source = originalText(node);
+      if (!source.trim()) return;
+      const label = readControlLabel(node);
+      if (label) {
+        for (const part of label.parts) combined.add(part.node);
+        if (label.parts.every(({ node }) => {
+          const parent = node.parentElement;
+          return !parent.closest(SCAN_EXCLUDED) && visible(parent);
+        })) add(label.key, label.control);
+        return;
       }
-      if (element.matches("input, textarea")) continue;
-      const parts = labelParts(element);
-      if (parts.length <= 6 && !element.querySelector("kbd")) {
-        add(parts.map((part) => part.text).join(" "));
-      }
+      if (!node.parentElement.closest("kbd")) add(source, node.parentElement);
     }
+
+    walkInterface(document.body, scanText, (element, name, source) => add(source, element),
+      (element) => element.matches(SCAN_EXCLUDED));
     return [...keys];
   }
 
