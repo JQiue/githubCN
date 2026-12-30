@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GithubCN 设置</title>
+    <script src="js/dictionary-client.js" defer></script>
     <script src="js/core.js" defer></script>
     <script src="js/rich-text.js" defer></script>
     <script src="js/glossary.js" defer></script>
@@ -16,6 +17,17 @@
       <header class="page-header">
         <h1>GithubCN 设置</h1>
       </header>
+
+      <section class="card">
+        <h2>界面词库</h2>
+        <p class="hint" id="dictionary-version"></p>
+        <label class="checkbox-row">
+          <input type="checkbox" id="dictionary-auto" disabled />
+          每天从 GitHub 检查更新
+        </label>
+        <div><button id="dictionary-check" class="btn">检查更新</button></div>
+        <p class="status" id="dictionary-status" role="status"></p>
+      </section>
 
       <section class="card">
         <h2>AI 建议</h2>

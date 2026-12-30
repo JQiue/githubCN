@@ -1,4 +1,4 @@
-importScripts("core.js", "rich-text.js", "glossary.js", "llm.js");
+importScripts("core.js", "rich-text.js", "glossary.js", "llm.js", "dictionary.js", "dictionary-update.js");
 
 // 点击工具栏的扩展图标时，从浏览器右侧打开个人词库侧边栏
 try {
@@ -366,6 +366,12 @@ async function handleTest() {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return;
+
+  if (message.type === "githubcn:dictionary" || message.type === "githubcn:dictionary-update") {
+    const task = message.type === "githubcn:dictionary" ? dictionary.current() : dictionary.update();
+    task.then(sendResponse).catch(error => sendResponse({ error: error.message }));
+    return true;
+  }
 
   if (message.type === "githubcn:open-options") {
     chrome.runtime.openOptionsPage();

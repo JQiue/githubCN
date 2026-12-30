@@ -183,5 +183,43 @@
     }
   });
 
+  const auto = document.getElementById("dictionary-auto");
+  const check = document.getElementById("dictionary-check");
+  const status = document.getElementById("dictionary-status");
+  watchDictionary(({ version, entries }) => {
+    document.getElementById("dictionary-version").textContent = "版本 " + version + " · " + entries.length + " 条";
+  });
+  storage.get("dictionaryAuto").then(({ dictionaryAuto }) => {
+    auto.checked = dictionaryAuto !== false;
+    auto.disabled = false;
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.dictionaryAuto) auto.checked = changes.dictionaryAuto.newValue !== false;
+  });
+  auto.onchange = async () => {
+    try {
+      await storage.set({ dictionaryAuto: auto.checked });
+    } catch {
+      auto.checked = !auto.checked;
+      status.textContent = "无法保存自动更新设置";
+    }
+  };
+  check.onclick = async () => {
+    check.disabled = true;
+    status.classList.remove("error");
+    status.textContent = "正在检查…";
+    try {
+      const result = await chrome.runtime.sendMessage({ type: "githubcn:dictionary-update" });
+      if (!result || result.error) throw new Error(result?.error);
+      status.textContent = result.updated ? "词库已更新" : "已是最新版本";
+    } catch (error) {
+      status.classList.add("error");
+      status.textContent = "更新失败，继续使用当前词库";
+      console.warn(error.message);
+    } finally {
+      check.disabled = false;
+    }
+  };
+
   load();
 })();

@@ -57,9 +57,8 @@
   // 文本节点额外排除输入框 / 文本域（GitHub 在线代码编辑器的输入区域），防止把用户正在写的代码翻译掉。
   const TEXT_EXCLUDED_SELECTOR = `${EXCLUDED_SELECTOR}, textarea, input`;
 
-  const builtinEntries = typeof allData === "undefined" ? [] : allData;
   let userEntries = [];
-  const builtin = buildDictionary(builtinEntries);
+  let builtin = new Map();
   let personal = new Map();
 
   let display = displaySettings();
@@ -515,7 +514,6 @@
   });
 
   function start() {
-    translateTree(document.body);
     observer.observe(document.documentElement || document.body, {
       childList: true,
       subtree: true,
@@ -541,6 +539,10 @@
 
   start();
   loadUserDictionary();
+  watchDictionary(({ entries }) => {
+    builtin = buildDictionary(entries);
+    translateTree(document.body);
+  });
 
   if (globalThis.GithubCNUI && typeof globalThis.GithubCNUI.create === "function") {
     globalThis.GithubCNUI.create({

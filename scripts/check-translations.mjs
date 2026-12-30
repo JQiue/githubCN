@@ -1,80 +1,25 @@
 import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import "../src/js/core.js";
+import "../src/js/rich-text.js";
+import "../src/js/dictionary.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const filePath = path.resolve(__dirname, "../src/js/translations.js");
-const source = fs.readFileSync(filePath, "utf8");
-
-const errors = [];
-let entries;
-
-try {
-  const context = vm.createContext({});
-  vm.runInContext(
-    `${source}\n;globalThis.__allData = typeof allData === "undefined" ? undefined : allData;`,
-    context,
-    { filename: filePath }
-  );
-  entries = context.__allData;
-  if (!Array.isArray(entries)) {
-    errors.push("translations.js 必须定义数组 allData");
+const bytes = fs.readFileSync(new URL("../src/dictionary/zh-CN.json", import.meta.url));
+const { maxBytes, validate } = globalThis.GithubCNDictionary;
+if (bytes.length > maxBytes) throw new Error("词库超过 1 MiB");
+const { version, entries } = validate(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+if (process.argv[2] === "--compare") {
+  const base = fs.readFileSync(process.argv[3]);
+  if (!bytes.equals(base) && version <= JSON.parse(base).version) {
+    throw new Error("修改词库时需要递增 version");
   }
-} catch (error) {
-  errors.push(`translations.js 无法执行: ${error.message}`);
 }
+console.log("translation check passed: " + entries.length + " entries");
 
-function normalize(text) {
-  return String(text).replace(/\s+/g, " ").trim();
-}
-
-if (Array.isArray(entries)) {
-  if (entries.length === 0) errors.push("allData 为空");
-
-  const seenKeys = new Map();
-
-  entries.forEach((entry, index) => {
-    const where = `第 ${index + 1} 条`;
-    if (!Array.isArray(entry) || entry.length !== 2) {
-      errors.push(`${where}: 必须是 [原文, 译文] 二元组`);
-      return;
-    }
-    const [rawKey, rawValue] = entry;
-    if (typeof rawKey !== "string" || typeof rawValue !== "string") {
-      errors.push(`${where}: 原文和译文都必须是字符串`);
-      return;
-    }
-
-    const key = normalize(rawKey);
-    const value = normalize(rawValue);
-    const label = JSON.stringify(key || rawKey);
-
-    if (!key) errors.push(`${where}: 原文为空`);
-    if (!value) errors.push(`${where}: 译文为空: ${label}`);
-    if (rawKey !== key) {
-      errors.push(`${where}: 原文含首尾空格或连续空白: ${JSON.stringify(rawKey)}`);
-    }
-    if (rawValue !== value) {
-      errors.push(`${where}: 译文含首尾空格或连续空白: ${JSON.stringify(rawValue)}`);
-    }
-    if (key && value && key === value) {
-      errors.push(`${where}: 译文与原文相同: ${label}`);
-    }
-    if (key && key.length < 3) {
-      errors.push(`${where}: 原文过短（至少 3 个字符，避免误伤单个字母/单词）: ${label}`);
-    }
-    if (seenKeys.has(key)) {
-      errors.push(`${where}: 重复原文 ${label}（首次出现在第 ${seenKeys.get(key)} 条）`);
-    } else {
-      seenKeys.set(key, index + 1);
-    }
-  });
-}
-
-if (errors.length > 0) {
-  console.error(errors.map((error) => `- ${error}`).join("\n"));
-  process.exitCode = 1;
-} else {
-  console.log(`translation check passed: ${entries.length} entries`);
+if (process.argv.includes("--manifest")) {
+  const commit = process.env.GITHUB_SHA;
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("缺少发布提交");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const manifest = { schema: 1, version, entries: entries.length, commit, sha256 };
+  fs.writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 }

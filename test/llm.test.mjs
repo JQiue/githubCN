@@ -300,7 +300,7 @@ test("动态术语按词界和最长短语匹配，去重且不跨段拼接", ()
 
 test("术语表无重复，同名内置词条一致，每次请求最多匹配 32 项", () => {
   const terms = context.GithubCNGlossary;
-  const builtin = new Map(context.GithubCN.parseEntriesText(fs.readFileSync(path.join(root, "src/js/translations.js"), "utf8")));
+  const builtin = new Map(JSON.parse(fs.readFileSync(path.join(root, "src/dictionary/zh-CN.json"), "utf8")).entries);
   const keys = terms.entries.map(([key]) => key.toLowerCase());
   assert.equal(new Set(keys).size, keys.length);
   assert.equal(terms.match(keys).length, 32);

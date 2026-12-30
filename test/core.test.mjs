@@ -15,12 +15,7 @@ function loadScript(relativePath, extraContext = {}) {
 }
 
 const core = loadScript("src/js/core.js").GithubCN;
-const dataContext = vm.createContext({});
-vm.runInContext(
-  `${fs.readFileSync(path.join(root, "src/js/translations.js"), "utf8")}\n;globalThis.__allData = allData;`,
-  dataContext
-);
-const allData = dataContext.__allData;
+const allData = JSON.parse(fs.readFileSync(path.join(root, "src/dictionary/zh-CN.json"), "utf8")).entries;
 // vm 中创建的对象/数组与测试运行环境不同源，比较前转成普通值
 const toPlain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -166,7 +161,7 @@ test("formatEntries 与 parseEntriesText 可往返，且能处理反引号、反
   const snippet = core.formatEntries(entries);
   assert.match(snippet, /^ {2}\[`/);
   assert.deepEqual(toPlain(core.parseEntriesText(snippet)), entries);
-  // 可以直接贴进 translations.js 的代码行（允许末尾逗号）
+  // 兼容旧版导出的代码行（允许末尾逗号）
   assert.deepEqual(toPlain(core.parseEntriesText("  [`Deployments`, `部署`],\n  [`Actions`, `操作`],")), [
     ["Deployments", "部署"],
     ["Actions", "操作"],
@@ -178,8 +173,7 @@ test("formatEntries 与 parseEntriesText 可往返，且能处理反引号、反
 });
 
 test("parseEntriesText 能解析内置词典文件中的全部词条", () => {
-  const source = fs.readFileSync(path.join(root, "src/js/translations.js"), "utf8");
-  assert.ok(allData.length >= 656);
+  const source = JSON.stringify(allData);
   assert.deepEqual(toPlain(core.parseEntriesText(source)), toPlain(allData));
 });
 

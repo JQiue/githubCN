@@ -3,7 +3,7 @@
   "name": "GithubCN",
   "short_name": "GithubCN",
   "description": "GitHub 界面汉化扩展",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "homepage_url": "https://github.com/JQiue/githubCN",
   "icons": {
     "16": "img/icon-16.png",
@@ -21,7 +21,7 @@
   "side_panel": {
     "default_path": "sidepanel.html"
   },
-  "permissions": ["storage", "sidePanel"],
+  "permissions": ["storage", "sidePanel", "alarms"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "options_ui": {
     "page": "options.html",
@@ -40,7 +40,7 @@
     {
       "matches": ["https://github.com/*"],
       "js": [
-        "js/translations.js",
+        "js/dictionary-client.js",
         "js/core.js",
         "js/rich-text.js",
         "js/rich-editor.js",

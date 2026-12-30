@@ -12,6 +12,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   let terms = null;
   let source = null;
   let known = new Map();
+  let dictionary = new Map();
   let ignored = new Set();
   let active = null;
   let enabled = false;
@@ -62,7 +63,7 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   }
 
   function pending() {
-    return (terms || []).filter((key) => !known.has(key) && !ignored.has(key) &&
+    return (terms || []).filter((key) => !known.has(key) && (!dictionary.has(key) || drafts.has(key) || key === active) && !ignored.has(key) &&
       (abbreviations.checked || !/^[A-Z]{2,10}$/.test(key)));
   }
 
@@ -238,9 +239,10 @@ globalThis.GithubCNReview = function ({ byId, iconButton, setStatus, save }) {
   };
 
   return {
-    update(entries) {
+    update(entries, builtin) {
       known = new Map(entries);
-      for (const key of known.keys()) drafts.delete(key);
+      dictionary = builtin;
+      for (const [key] of entries) drafts.delete(key);
       if (!saving) render();
     },
   };

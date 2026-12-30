@@ -21,11 +21,12 @@ test("manifest：侧边栏、设置页、权限与引用文件完整", () => {
   assert.ok(manifest.permissions.includes("sidePanel"));
   assert.deepEqual(manifest.optional_host_permissions, ["https://*/*", "http://*/*"]);
 
-  // 设置页只保留设置（LLM），个人词库在侧边栏
+  assert.ok(manifest.permissions.includes("alarms"));
   assert.equal(manifest.options_ui.page, "options.html");
   assert.equal(manifest.options_ui.open_in_tab, true);
 
   const referencedFiles = [
+    "dictionary/zh-CN.json",
     ...manifest.content_scripts[0].js,
     manifest.options_ui.page,
     manifest.side_panel.default_path,

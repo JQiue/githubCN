@@ -29,10 +29,11 @@
     ioStatus: document.getElementById("io-status"),
   };
 
-  const builtin = new Map(allData);
+  let builtin = null;
   let entries = [];
 
   function additions() {
+    if (!builtin) return [];
     return entries.filter(([key]) => key.length >= 3 && !builtin.has(key));
   }
   const byId = (id) => document.getElementById(id);
@@ -171,14 +172,14 @@
 
   function render() {
     const added = additions().length;
-    const overrides = entries.filter(([key]) => builtin.has(key)).length;
+    const overrides = entries.filter(([key]) => builtin?.has(key)).length;
     byId("contribution-summary").textContent =
-      "可新增 " + added + " 条，已内置 " + overrides + " 条，过短 " +
+      !builtin ? "正在读取词库…" : "可新增 " + added + " 条，已内置 " + overrides + " 条，过短 " +
       (entries.length - added - overrides) + " 条";
     byId("copy-new").disabled = !added;
     els.count.textContent = String(entries.length);
     showLibrary();
-    review.update(entries);
+    review.update(entries, builtin ?? new Map());
   }
 
   async function persist(nextEntries) {
@@ -357,7 +358,7 @@
   document.getElementById("copy-new").onclick = async () => {
     const rows = additions();
     if (!rows.length) return;
-    const ok = await copyText(formatEntries(rows) + "\n");
+    const ok = await copyText(rows.map(row => JSON.stringify(row)).join(",\n"));
     setStatus(document.getElementById("contribution-status"),
       ok ? "已复制 " + rows.length + " 条新增词条代码" : "复制失败", !ok);
   };
@@ -389,5 +390,9 @@
     };
   }
 
+  watchDictionary(({ entries: rows }) => {
+    builtin = new Map(rows);
+    render();
+  });
   load();
 })();

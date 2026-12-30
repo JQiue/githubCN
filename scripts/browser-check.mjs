@@ -46,6 +46,43 @@ try {
   await check("body > code", "Issues");
   await check("[contenteditable]", "Settings");
   assert.equal(await page.locator("body > input").inputValue(), "Issues");
+  // 拦截后台的远程词库请求，保留扩展自身的离线资源加载。
+  const settings = await context.newPage();
+  await settings.goto("chrome-extension://" + base + "/options.html");
+  const nextVersion = await worker.evaluate(async () => {
+    const url = chrome.runtime.getURL("dictionary/zh-CN.json");
+    const data = await (await fetch(url)).json();
+    data.version++;
+    data.entries = data.entries.filter(([key]) => key !== "Settings");
+    data.entries.push(["Inspect timeline", "查看时间线"]);
+    const body = JSON.stringify(data);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+    const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    const meta = { schema: 1, version: data.version, entries: data.entries.length, commit: "a".repeat(40), sha256 };
+    globalThis.originalFetch = fetch;
+    globalThis.fetch = async (target, init) => {
+      if (!target.startsWith("https://raw.githubusercontent.com/")) return originalFetch(target, init);
+      return new Response(target.endsWith("/manifest.json") ? JSON.stringify(meta) : body);
+    };
+    return data.version;
+  });
+  await settings.locator("#dictionary-auto").uncheck();
+  await settings.click("#dictionary-check");
+  await settings.getByText("词库已更新", { exact: true }).waitFor();
+  await settings.getByText("版本 " + nextVersion + " · ", { exact: false }).waitFor();
+  await check("#unknown", "查看时间线");
+  await page.waitForFunction(() => document.querySelector("body > input").placeholder === "Settings");
+  await settings.click("#dictionary-check");
+  await settings.getByText("已是最新版本", { exact: true }).waitFor();
+  await worker.evaluate(async () => {
+    globalThis.fetch = originalFetch;
+    await chrome.storage.local.remove("remoteDictionary");
+  });
+  await check("#unknown", "Inspect timeline");
+  await page.waitForFunction(() => document.querySelector("body > input").placeholder === "设置");
+  await settings.close();
+  console.log("OK: dictionary update, deletion, open tab refresh and offline fallback");
+
   await page.keyboard.down("Alt");
   await page.keyboard.down("g");
   await check("#open", "Open");

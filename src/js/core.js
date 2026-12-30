@@ -140,7 +140,7 @@
     return String(text).replace(/\\(.)/g, "$1");
   }
 
-  /** 导出为可直接贴进 src/js/translations.js 的词条代码行。 */
+  /** 保留旧版个人词条导出格式。 */
   function formatEntries(entries) {
     return sanitizeUserEntries(entries)
       .map(([key, value]) => `  [\`${escapeEntryText(key)}\`, \`${escapeEntryText(value)}\`],`)

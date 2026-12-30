@@ -1,6 +1,6 @@
 {
   "name": "github_cn",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "GitHub 界面汉化扩展",
   "scripts": {
     "check": "node scripts/check-translations.mjs",
